@@ -6,6 +6,13 @@ All notable changes to **Harbor (`frank6com.harbor`)** are documented in this fi
 
 
 
+## [0.6.0] - 2026-12-29
+
+### Added
+- State-aware sidebar UI auto-detecting uninitialized orchestration roots for 1-click guided `.harbor/` setup.
+- Single-spine Closed-Loop Workbench featuring in-place GitHub auth diagnostics, semi-auto Open Issues queue + Auto-Pilot toggle, and unified lifecycle cards whose progress bar dynamically mirrors `pipeline.harbor.yaml`.
+- Zero-guesswork 3-dropdown Role/CLI/Model/Thinking configurator, 5-tab dedicated Mobile IM wizard, multi-repo telemetry matrix with Orca Browser quick views, and bilingual `README.md` / `README.zh-CN.md`.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added
