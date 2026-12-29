@@ -6,6 +6,14 @@ All notable changes to **Harbor (`frank6com.harbor`)** are documented in this fi
 
 
 
+## [0.3.0] - 2026-12-29
+
+### Added
+- Pluggable open-source Issue & PR/Release adapters for GitHub (with auth diagnostics & remote issue creation), GitLab, Gitea, Jira, and ZenTao.
+- Dual-track public/private leak sanitizer stripping internal repo slugs, local paths, and credentials from public tracker replies.
+- Bilingual (CJK + Latin) BM25 RAG over historical resolved issues, cross-repo API contract snapshots, and self-evolving `.harbor/memory/lessons.jsonl` + Auto-ADR.
+- Fail-closed `agent.tool.before` and `terminal.send` security guardrails fencing read-only triage and preventing unauthorized direct merges.
+
 ## [0.2.0] - 2026-12-29
 
 ### Added
