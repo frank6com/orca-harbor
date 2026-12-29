@@ -1,0 +1,286 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "harbor",
+  "name": "Harbor",
+  "version": "0.1.0",
+  "description": "Multi-repo visual AI workflow engine: issue triage, serverless Git locks, mobile IM approvals, cross-agent PR review, atomic group merge, and self-evolving engineering memory.",
+  "author": {
+    "name": "frank6com",
+    "url": "https://github.com/frank6com"
+  },
+  "repository": "https://github.com/frank6com/orca-harbor.git",
+  "homepage": "https://github.com/frank6com/orca-harbor",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.300"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "harbor",
+        "title": "Harbor",
+        "icon": {
+          "path": "M12 2a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M12 8v14 M5 12H2a10 10 0 0 0 20 0h-3 M9 11h6",
+          "viewBox": "0 0 24 24",
+          "mode": "stroke"
+        },
+        "entry": "src/panel/main.ts",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "harbor-pipeline",
+        "title": "Harbor Pipeline Canvas",
+        "extensions": [
+          ".harbor.yaml",
+          ".harbor.json"
+        ],
+        "filenames": [
+          "pipeline.harbor.yaml",
+          "pipeline.harbor.json"
+        ],
+        "entry": "editor/main.ts",
+        "priority": "default",
+        "frame": "isolated"
+      }
+    ],
+    "newFiles": [
+      {
+        "id": "harbor-pipeline",
+        "title": "Harbor Workflow Pipeline",
+        "extension": ".harbor.yaml",
+        "template": "templates/default.harbor.yaml"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "harbor-status",
+        "text": "Harbor",
+        "icon": "layers",
+        "tone": "neutral",
+        "alignment": "left",
+        "tooltip": "Harbor Multi-Repo Workflow Engine",
+        "command": "harbor.syncNow"
+      }
+    ],
+    "commands": [
+      {
+        "id": "harbor.initWorkspace",
+        "title": "Harbor: Initialize .harbor Multi-Repo Workspace",
+        "when": "global"
+      },
+      {
+        "id": "harbor.syncNow",
+        "title": "Harbor: Poll Issues & Sync Repositories Now",
+        "when": "global"
+      },
+      {
+        "id": "harbor.openPipelineCanvas",
+        "title": "Harbor: Open Visual Pipeline Canvas",
+        "when": "global"
+      },
+      {
+        "id": "harbor.reclaimExpiredLocks",
+        "title": "Harbor: Reclaim Expired Git Task Locks",
+        "when": "global"
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.created"
+      },
+      {
+        "on": "workspace.removed"
+      },
+      {
+        "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.changed"
+      }
+    ],
+    "hooks": [
+      {
+        "event": "agent.tool.before",
+        "onError": "deny"
+      },
+      {
+        "event": "terminal.send",
+        "onError": "pass"
+      },
+      {
+        "event": "agent.launch.before",
+        "onError": "pass"
+      }
+    ],
+    "settings": [
+      {
+        "key": "language",
+        "title": "Interface Language / 界面语言",
+        "description": "Auto-detect from Orca locale, or force Simplified Chinese / English.",
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          "zh-CN",
+          "en"
+        ],
+        "enumLabels": [
+          "Auto (Follow Orca)",
+          "简体中文",
+          "English"
+        ]
+      },
+      {
+        "key": "pollIntervalSec",
+        "title": "Issue Poll Interval (seconds) / 定时轮询间隔(秒)",
+        "description": "How often Harbor polls configured Issue trackers in the background (0 to disable auto-polling).",
+        "type": "integer",
+        "default": 120,
+        "minimum": 0,
+        "maximum": 86400
+      },
+      {
+        "key": "autoClaimLock",
+        "title": "Enable Git Atomic Distributed Lock / 启用 Git 原子分布式抢单锁",
+        "description": "Push atomic refs/harbor/locks/* to the root orchestration repo to prevent teammates from claiming the same issue.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "lockLeaseMinutes",
+        "title": "Lock Lease TTL (minutes) / 抢单锁租约时长(分钟)",
+        "description": "Lease duration before an inactive machine's lock can be reclaimed.",
+        "type": "integer",
+        "default": 120,
+        "minimum": 10,
+        "maximum": 1440
+      },
+      {
+        "key": "defaultCoderAgent",
+        "title": "Default Coding Agent / 默认编码 Agent",
+        "description": "Local CLI agent used for coding nodes unless overridden.",
+        "type": "string",
+        "default": "codex",
+        "enum": [
+          "codex",
+          "antigravity",
+          "zcode",
+          "codebuddy",
+          "claude",
+          "gemini",
+          "opencode",
+          "cursor"
+        ]
+      },
+      {
+        "key": "defaultCoderModel",
+        "title": "Default Coding Model / 默认编码模型",
+        "description": "Optional specific provider model ID (leave blank for CLI default).",
+        "type": "string",
+        "default": "",
+        "placeholder": "e.g. gpt-5.3-codex / claude-sonnet-4-6"
+      },
+      {
+        "key": "defaultReviewerAgent",
+        "title": "Default Cross-Review Agent / 默认异构复核 Agent",
+        "description": "Different local CLI agent used for independent PR peer review.",
+        "type": "string",
+        "default": "codebuddy",
+        "enum": [
+          "antigravity",
+          "zcode",
+          "codebuddy",
+          "codex",
+          "claude",
+          "gemini",
+          "opencode",
+          "cursor"
+        ]
+      },
+      {
+        "key": "defaultReviewerModel",
+        "title": "Default Review Model / 默认复核模型",
+        "description": "Optional specific provider model ID for the review agent.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "fallbackAgent",
+        "title": "Quota Failover Agent / 套餐限流备用 Agent",
+        "description": "Fallback CLI agent automatically used when the primary agent hits subscription rate limits.",
+        "type": "string",
+        "default": "antigravity",
+        "enum": [
+          "none",
+          "antigravity",
+          "zcode",
+          "codebuddy",
+          "codex",
+          "claude",
+          "gemini"
+        ]
+      },
+      {
+        "key": "maxReviewRounds",
+        "title": "Max Auto Repair-Review Rounds / 最大自动打回修复轮次",
+        "description": "Escalate to human arbitration if Blocker issues persist past this many rounds.",
+        "type": "integer",
+        "default": 2,
+        "minimum": 1,
+        "maximum": 5
+      },
+      {
+        "key": "enableImBridge",
+        "title": "Enable Serverless Mobile IM Approval / 启用无服务端手机 IM 远程审批",
+        "description": "Connect outbound WebSocket/Long-Polling to Feishu, DingTalk, Slack, or Telegram for mobile approval cards.",
+        "type": "boolean",
+        "default": false
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "workspace:create"
+    },
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "terminal:send"
+    },
+    {
+      "kind": "terminal:read"
+    },
+    {
+      "kind": "notifications:show"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "secrets:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "history:read"
+    }
+  ]
+}
