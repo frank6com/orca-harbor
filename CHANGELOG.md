@@ -6,6 +6,13 @@ All notable changes to **Harbor (`frank6com.harbor`)** are documented in this fi
 
 
 
+## [0.5.0] - 2026-12-29
+
+### Added
+- Custom Editor (`harbor-pipeline`) with conflict-free 3-way YAML buffer synchronization and 50-step Undo/Redo.
+- Dynamic Ordered Step Sequencer allowing every pipeline stage to be renamed, moved `Up`/`Down`, configured inline with real workspace SOPs & probed models, spliced out, or inserted between any two steps.
+- Localized 2-tier 2D visual Bezier DAG canvas with grab-to-pan, wheel zoom, drag-to-connect port wiring, bidirectional router sync, and editor unit tests.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added
