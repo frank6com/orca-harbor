@@ -6,6 +6,14 @@ All notable changes to **Harbor (`frank6com.harbor`)** are documented in this fi
 
 
 
+## [0.4.0] - 2026-12-29
+
+### Added
+- Native per-software live model & binary prober extracting real models directly from installed CLIs (`Codex`, `CodeBuddy`, `Antigravity`, `OpenCode`, etc.).
+- Serverless outbound mobile IM approval bridges (Feishu WebSocket, DingTalk Stream/ActionCard, Telegram Long-Polling, Slack Socket Mode, WeCom) with OS keyring isolation.
+- Dynamic node-instance DAG orchestration engine supporting isolated sub-repo `.harbor/worktrees/` preparation, heterogeneous cross-agent PR review, topological atomic PR group merge, and live `pipeline.harbor.yaml` file watching.
+- Core unit tests and `orca/testing` worker integration test suite.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added
