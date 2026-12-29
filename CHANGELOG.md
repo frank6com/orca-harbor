@@ -6,6 +6,14 @@ All notable changes to **Harbor (`frank6com.harbor`)** are documented in this fi
 
 
 
+## [0.2.0] - 2026-12-29
+
+### Added
+- Safe child-process executor (`execFile` without shell interpolation) with full macOS/Linux user CLI `PATH` resolution.
+- Deep root orchestration project auto-discovery (`workspace.manifest.yaml`, `.gitmodules`, nested Git sub-repos, `sops/*.md`, `.agents/skills/*`).
+- `.harbor/` workspace scaffolder, sub-repository topological dependency sorter, and GitHub Actions workflow scanner.
+- Serverless Git atomic distributed task lock manager (`refs/harbor/locks/*`) using Git plumbing (`hash-object`, `mktree`, `commit-tree`, lease push).
+
 ## [0.1.0] - 2026-12-29
 
 ### Added

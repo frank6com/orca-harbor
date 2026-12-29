@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "harbor",
   "name": "Harbor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Multi-repo visual AI workflow engine: issue triage, serverless Git locks, mobile IM approvals, cross-agent PR review, atomic group merge, and self-evolving engineering memory.",
   "author": {
     "name": "frank6com",
