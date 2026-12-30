@@ -37,7 +37,7 @@ export default defineConfig({
           { text: '流程编排器', link: '/guide/pipeline-designer' },
           { text: '模型与 IM 审批', link: '/guide/models-and-mobile-im' },
           { text: '多仓与记忆', link: '/guide/multi-repo-memory-locks' },
-          { text: 'v1.0.0 更新日志', link: '/guide/changelog' }
+          { text: '更新日志', link: '/guide/changelog' }
         ],
         sidebar: [
           {
@@ -58,7 +58,7 @@ export default defineConfig({
             items: [
               { text: '本机实时模型直拉与手机 IM 审批', link: '/guide/models-and-mobile-im' },
               { text: '多仓矩阵、Git 分布式锁与自进化记忆', link: '/guide/multi-repo-memory-locks' },
-              { text: '版本演进与 v1.0.0 更新日志', link: '/guide/changelog' }
+              { text: '版本演进与更新日志', link: '/guide/changelog' }
             ]
           }
         ],
@@ -94,7 +94,7 @@ export default defineConfig({
           { text: 'Pipeline Designer', link: '/en/guide/pipeline-designer' },
           { text: 'Models & Mobile IM', link: '/en/guide/models-and-mobile-im' },
           { text: 'Multi-Repo & Memory', link: '/en/guide/multi-repo-memory-locks' },
-          { text: 'v1.0.0 Changelog', link: '/en/guide/changelog' }
+          { text: 'Changelog', link: '/en/guide/changelog' }
         ],
         sidebar: [
           {
@@ -115,7 +115,7 @@ export default defineConfig({
             items: [
               { text: 'Live CLI Models & Mobile IM Approvals', link: '/en/guide/models-and-mobile-im' },
               { text: 'Multi-Repo Matrix, Git Locks & Memory', link: '/en/guide/multi-repo-memory-locks' },
-              { text: 'v1.0.0 Release Changelog', link: '/en/guide/changelog' }
+              { text: 'Release Changelog', link: '/en/guide/changelog' }
             ]
           }
         ],

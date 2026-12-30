@@ -1,10 +1,10 @@
-# Release History & v1.0.0 Changelog
+# Release History & Changelog
 
-Harbor has evolved from its zero-dependency `v0.1.0` protocol foundation into **`v1.0.0`**, incorporating battle-tested engineering patterns from leading open-source agent orchestrators.
+Harbor is currently in active **`0.x` pre-release iteration**, evolving steadily from its `v0.1.0` zero-dependency foundation up to **`v0.10.0`**.
 
 ---
 
-## `v1.0.0` — Focus-Safe Rendering, Inline Multi-Repo Diff Preview & v1.0 Test Suite
+## `v0.10.0` — Focus-Safe Rendering, Inline Multi-Repo Diff Preview & Upgrade Test Suite
 
 - **Focus-Preserving & IME-Safe Render Controller (`dom-focus.ts`)**: Defers background polling DOM swaps while the user is typing or composing IME input, restoring exact focus and `selectionStart`/`selectionEnd` cursor ranges after actions.
 - **Inline Multi-Repo Diff Preview Drawer (`diff-drawer.ts`)**: Inspired by `vibe-kanban`, maintainers can expand per-subrepo changed file lists and pruned unified diffs directly inside Workbench run cards before merging.
