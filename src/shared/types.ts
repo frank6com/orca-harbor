@@ -354,6 +354,23 @@ export interface SubRepoWorktreeBinding {
   coderAgent?: OrcaAgentKind
   reviewerTerminalId?: string
   reviewerAgent?: OrcaAgentKind
+  codingCompleted?: boolean
+  cleanedUpAt?: number
+}
+
+export interface SubRepoDiffSummary {
+  subRepoId: string
+  subRepoName: string
+  statLine: string
+  changedFiles: string[]
+  patchPreview: string
+}
+
+export interface CrossRunFileConflict {
+  subRepoId: string
+  subRepoName: string
+  files: string[]
+  issueKeys: string[]
 }
 
 export interface WorkflowRun {
@@ -380,10 +397,12 @@ export interface WorkflowRun {
   triageReport?: DualTrackTriageReport
   reviewReport?: CrossReviewReport
   prGroup?: LinkedPrGroup
+  diffPreviews?: SubRepoDiffSummary[]
   pendingGateId?: string
   timeline: RunTimelineEntry[]
   createdAt: number
   updatedAt: number
+  completedAt?: number
 }
 
 export interface EngineeringLesson {
@@ -396,6 +415,8 @@ export interface EngineeringLesson {
   sourceIssueKey: string
   sourcePrUrl?: string
   approved: boolean
+  hitCount?: number
+  lastHitAt?: number
 }
 
 export interface RepoTelemetryRow {
@@ -519,6 +540,7 @@ export interface HarborDashboardState {
   prGroups: LinkedPrGroup[]
   runs: WorkflowRun[]
   locks: GitTaskLock[]
+  fileConflicts?: CrossRunFileConflict[]
   lessons: EngineeringLesson[]
   contracts: RepoContractSnapshot[]
   agentStats: AgentPerformanceStat[]

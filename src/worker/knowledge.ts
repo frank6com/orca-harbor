@@ -1,6 +1,7 @@
 // Lightweight Bilingual BM25 RAG (Historical Issues/PRs + Cross-Repo API Contracts)
 // and Git-Tracked Self-Evolving Engineering Memory (.harbor/memory/lessons.jsonl & Auto-ADR).
 
+import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import type {
@@ -103,8 +104,44 @@ export function rankByBm25<T>(
   return scored.sort((a, b) => b.score - a.score).slice(0, topK)
 }
 
+/**
+ * Deterministic content-hash lesson ID (inspired by steveyegge/beads)
+ * preventing collision across branches while enabling automatic duplicate merging.
+ */
+export function computeLessonContentId(
+  subRepos: readonly string[],
+  antiPattern: string,
+  correctRule: string
+): string {
+  const normRepos = [...subRepos].map((s) => s.trim().toLowerCase()).sort().join(',')
+  const normAnti = antiPattern.trim().toLowerCase().replace(/\s+/g, ' ')
+  const normRule = correctRule
+    .trim()
+    .replace(/^\[(?:cross_review|human_gate)\]\s*/i, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+  const digest = createHash('sha1')
+    .update(`${normRepos}||${normAnti}||${normRule}`)
+    .digest('hex')
+    .slice(0, 10)
+  return `les_${digest}`
+}
+
+function jaccardSimilarity(aTokens: readonly string[], bTokens: readonly string[]): number {
+  if (aTokens.length === 0 || bTokens.length === 0) return 0
+  const setA = new Set(aTokens)
+  const setB = new Set(bTokens)
+  let inter = 0
+  for (const t of setA) {
+    if (setB.has(t)) inter++
+  }
+  const union = setA.size + setB.size - inter
+  return union > 0 ? inter / union : 0
+}
+
 export class HarborKnowledgeEngine {
-  loadLessons(rootPath: string | null): EngineeringLesson[] {
+  /** Reads chronological append-only JSONL and returns UI-sorted lessons (highest hits & newest first). */
+  private loadRawLessonsChronological(rootPath: string | null): EngineeringLesson[] {
     if (!rootPath) return []
     const { lessonsFile } = getHarborPaths(rootPath)
     if (!existsSync(lessonsFile)) return []
@@ -112,29 +149,92 @@ export class HarborKnowledgeEngine {
       .split('\n')
       .map((l) => l.trim())
       .filter(Boolean)
-    const lessons: EngineeringLesson[] = []
+    const byId = new Map<string, EngineeringLesson>()
     for (const line of lines) {
       try {
-        lessons.push(JSON.parse(line) as EngineeringLesson)
+        const parsed = JSON.parse(line) as EngineeringLesson
+        if (parsed && parsed.id) {
+          byId.set(parsed.id, parsed)
+        }
       } catch {
         // Ignore malformed lines
       }
     }
-    return lessons.sort((a, b) => b.createdAt - a.createdAt)
+    return [...byId.values()]
   }
 
+  loadLessons(rootPath: string | null): EngineeringLesson[] {
+    return this.loadRawLessonsChronological(rootPath).sort((a, b) => {
+      const hitDiff = (b.hitCount ?? 1) - (a.hitCount ?? 1)
+      if (hitDiff !== 0) return hitDiff
+      return b.createdAt - a.createdAt
+    })
+  }
+
+  /** Persists in chronological creation order so new lessons append at EOF (Git merge friendly!). */
   saveLessons(rootPath: string, lessons: EngineeringLesson[]): void {
     const { memoryDir, lessonsFile } = getHarborPaths(rootPath)
     mkdirSync(memoryDir, { recursive: true })
-    const content = lessons.map((l) => JSON.stringify(l)).join('\n')
+    const chronological = [...lessons].sort((a, b) => a.createdAt - b.createdAt)
+    const content = chronological.map((l) => JSON.stringify(l)).join('\n')
     writeFileSync(lessonsFile, content ? `${content}\n` : '', 'utf8')
   }
 
+  /**
+   * Append-only & similarity-deduped lesson insertion (beads pattern):
+   * - If an existing lesson shares the same content hash OR >= 0.72 bilingual token Jaccard overlap
+   *   on overlapping sub-repos, bumps `hitCount` and `lastHitAt` instead of creating noise.
+   * - Brand-new lessons append cleanly at EOF via `appendFileSync` so concurrent branches don't collide on line 1.
+   */
   appendLesson(rootPath: string, lesson: EngineeringLesson): EngineeringLesson[] {
-    const existing = this.loadLessons(rootPath)
-    const updated = [lesson, ...existing.filter((l) => l.id !== lesson.id)]
-    this.saveLessons(rootPath, updated)
-    return updated
+    const { memoryDir, lessonsFile } = getHarborPaths(rootPath)
+    mkdirSync(memoryDir, { recursive: true })
+
+    const existing = this.loadRawLessonsChronological(rootPath)
+    const contentHashId = computeLessonContentId(
+      lesson.subRepos,
+      lesson.antiPattern,
+      lesson.correctRule
+    )
+    const preferredId =
+      lesson.id && !lesson.id.startsWith('lesson_') ? lesson.id : contentHashId
+
+    const incomingTokens = tokenizeBilingual(`${lesson.antiPattern} ${lesson.correctRule}`)
+    const incomingRepoSet = new Set(lesson.subRepos)
+
+    const duplicate = existing.find((item) => {
+      if (item.id === preferredId || item.id === contentHashId) return true
+      const itemHashId = computeLessonContentId(
+        item.subRepos,
+        item.antiPattern,
+        item.correctRule
+      )
+      if (itemHashId === contentHashId) return true
+      const repoOverlap =
+        item.subRepos.includes('*') ||
+        incomingRepoSet.has('*') ||
+        item.subRepos.some((r) => incomingRepoSet.has(r))
+      if (!repoOverlap) return false
+      const itemTokens = tokenizeBilingual(`${item.antiPattern} ${item.correctRule}`)
+      return jaccardSimilarity(incomingTokens, itemTokens) >= 0.72
+    })
+
+    if (duplicate) {
+      duplicate.hitCount = (duplicate.hitCount ?? 1) + 1
+      duplicate.lastHitAt = Date.now()
+      if (lesson.approved) duplicate.approved = true
+      this.saveLessons(rootPath, existing)
+      return this.loadLessons(rootPath)
+    }
+
+    const normalizedLesson: EngineeringLesson = {
+      ...lesson,
+      id: preferredId,
+      hitCount: lesson.hitCount ?? 1,
+      lastHitAt: lesson.lastHitAt ?? lesson.createdAt
+    }
+    appendFileSync(lessonsFile, `${JSON.stringify(normalizedLesson)}\n`, 'utf8')
+    return this.loadLessons(rootPath)
   }
 
   approveLesson(rootPath: string, lessonId: string): EngineeringLesson[] {
@@ -208,9 +308,18 @@ export class HarborKnowledgeEngine {
       taskText,
       pool,
       (l) => `${l.subRepos.join(' ')} ${l.antiPattern} ${l.correctRule}`,
-      maxItems
+      pool.length
     )
-    if (ranked.length > 0) return ranked.map((r) => r.item)
+    if (ranked.length > 0) {
+      return ranked
+        .map((r) => ({
+          item: r.item,
+          weightedScore: r.score * (1 + 0.25 * Math.log1p(r.item.hitCount ?? 1))
+        }))
+        .sort((a, b) => b.weightedScore - a.weightedScore)
+        .slice(0, maxItems)
+        .map((r) => r.item)
+    }
     return pool.slice(0, maxItems)
   }
 

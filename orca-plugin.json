@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "harbor",
   "name": "Harbor",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Multi-repo visual AI workflow engine: issue triage, serverless Git locks, mobile IM approvals, cross-agent PR review, atomic group merge, and self-evolving engineering memory.",
   "author": {
     "name": "frank6com",
@@ -242,6 +242,15 @@
         "description": "Connect outbound WebSocket/Long-Polling to Feishu, DingTalk, Slack, or Telegram for mobile approval cards.",
         "type": "boolean",
         "default": false
+      },
+      {
+        "key": "worktreeRetentionHours",
+        "title": "Completed Worktree Retention (hours) / 已完结隔离工作区保留时长(小时)",
+        "description": "Automatically prune .harbor/worktrees/issue-* after merge or closure (0 = clean up immediately upon completion).",
+        "type": "integer",
+        "default": 24,
+        "minimum": 0,
+        "maximum": 720
       }
     ]
   },

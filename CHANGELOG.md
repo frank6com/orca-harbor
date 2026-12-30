@@ -6,6 +6,14 @@ All notable changes to **Harbor (`frank6com.harbor`)** are documented in this fi
 
 
 
+## [0.8.0] - 2026-12-30
+
+### Added
+- Per-workspace bucketed runtime persistence (`harbor.runtime.v2`) with automatic `v1` migration, eliminating cross-project run/gate leakage when switching repositories.
+- Worktree lifecycle manager (`worktree-manager.ts`) featuring `.env*` environment file provisioning, configurable post-completion worktree TTL pruning (`worktreeRetentionHours`), `openorchestrator`-inspired cross-run parallel file **Conflict Guard**, and inline multi-repo diff previews.
+- Background 15-minute `--force-with-lease` Git-CAS lock heartbeat renewal and `beads`-inspired content-hash append-only engineering memory deduplication with hit-count recall boosting.
+- Worktree path-sandboxed write guardrails and subshell (`bash -c`) command segment inspection.
+
 ## [0.7.0] - 2026-12-30
 
 ### Added

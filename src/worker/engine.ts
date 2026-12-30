@@ -46,6 +46,12 @@ import {
 import { stringifyYaml } from '../shared/yaml-lite'
 import { sanitizePublicReply, UnifiedCodeHostAdapter, UnifiedIssueTrackerAdapter } from './adapters'
 import { HarborHostProber } from './agent-discovery'
+import {
+  compressUnifiedDiffForReview,
+  detectPolyglotTestCommand,
+  runRealOrFallbackCrossReview,
+  runRealOrFallbackTriage
+} from './cli-runner'
 import { inspectProjectForOnboarding, isOsHomeDirectory } from './discovery'
 import { detectQuotaOrRateLimit, HarborGuardrails } from './guardrails'
 import { HarborImBridgeManager } from './im-bridge'
@@ -64,10 +70,18 @@ import {
   scanRepoWorkflowFiles,
   topologicalSortSubRepos
 } from './workspace'
+import {
+  collectRunDiffPreviews,
+  detectCrossRunFileConflicts,
+  provisionWorktreeEnvFiles,
+  sweepExpiredWorktrees
+} from './worktree-manager'
 
-const STORAGE_STATE_KEY = 'harbor.runtime.v1'
+const LEGACY_STORAGE_STATE_KEY = 'harbor.runtime.v1'
+const STORAGE_STATE_KEY_V2 = 'harbor.runtime.v2'
+const LEGACY_MIGRATION_BUCKET = '__legacy_v1__'
 
-interface PersistedRuntimeData {
+interface WorkspaceRuntimeBucket {
   runs: WorkflowRun[]
   pendingGates: PendingHumanGate[]
   prGroups: LinkedPrGroup[]
@@ -75,10 +89,34 @@ interface PersistedRuntimeData {
   dismissedIssueKeys: string[]
   autoPilotEnabled: boolean
   issueSync: IssueSyncDiagnostic
-  agentStats: Record<string, AgentPerformanceStat>
-  roleMapping: LocalRoleProfileMapping
   lastSyncedAt: number | null
   recentNotices: string[]
+}
+
+interface PersistedStoreV2 {
+  version: 2
+  roleMapping: LocalRoleProfileMapping
+  agentStats: Record<string, AgentPerformanceStat>
+  workspaces: Record<string, WorkspaceRuntimeBucket>
+}
+
+interface PersistedRuntimeData extends WorkspaceRuntimeBucket {
+  agentStats: Record<string, AgentPerformanceStat>
+  roleMapping: LocalRoleProfileMapping
+}
+
+function createEmptyWorkspaceBucket(): WorkspaceRuntimeBucket {
+  return {
+    runs: [],
+    pendingGates: [],
+    prGroups: [],
+    inboxIssues: [],
+    dismissedIssueKeys: [],
+    autoPilotEnabled: false,
+    issueSync: { ok: true, authRequired: false, checkedAt: null },
+    lastSyncedAt: null,
+    recentNotices: []
+  }
 }
 
 const DEFAULT_ROLE_MAPPING: LocalRoleProfileMapping = {
@@ -106,25 +144,58 @@ export class HarborOrchestrationEngine {
   private userPinnedPath: string | null = null
   private availableWorkspaces: AvailableWorkspaceOption[] = []
   private pollTimer: ReturnType<typeof setInterval> | null = null
+  private lockHeartbeatTimer: ReturnType<typeof setInterval> | null = null
   private pipelineWatcher: FSWatcher | null = null
   private watchedPipelinePath: string | null = null
   private watchDebounceTimer: ReturnType<typeof setTimeout> | null = null
   private syncInProgress = false
-  private persisted: PersistedRuntimeData = {
-    runs: [],
-    pendingGates: [],
-    prGroups: [],
-    inboxIssues: [],
-    dismissedIssueKeys: [],
-    autoPilotEnabled: false,
-    issueSync: { ok: true, authRequired: false, checkedAt: null },
-    agentStats: {},
+  private store: PersistedStoreV2 = {
+    version: 2,
     roleMapping: { ...DEFAULT_ROLE_MAPPING },
-    lastSyncedAt: null,
-    recentNotices: []
+    agentStats: {},
+    workspaces: {}
+  }
+  private readonly persisted: PersistedRuntimeData
+
+  private getActiveWorkspaceBucket(): WorkspaceRuntimeBucket {
+    const key = this.rootPath ? path.resolve(this.rootPath) : '__no_workspace__'
+    if (!this.store.workspaces[key]) {
+      if (this.rootPath && this.store.workspaces[LEGACY_MIGRATION_BUCKET]) {
+        this.store.workspaces[key] = this.store.workspaces[LEGACY_MIGRATION_BUCKET]
+        delete this.store.workspaces[LEGACY_MIGRATION_BUCKET]
+      } else {
+        this.store.workspaces[key] = createEmptyWorkspaceBucket()
+      }
+    }
+    return this.store.workspaces[key]
   }
 
   constructor(private readonly orca: OrcaWorkerApi) {
+    const self = this
+    this.persisted = {
+      get runs() { return self.getActiveWorkspaceBucket().runs },
+      set runs(v) { self.getActiveWorkspaceBucket().runs = v },
+      get pendingGates() { return self.getActiveWorkspaceBucket().pendingGates },
+      set pendingGates(v) { self.getActiveWorkspaceBucket().pendingGates = v },
+      get prGroups() { return self.getActiveWorkspaceBucket().prGroups },
+      set prGroups(v) { self.getActiveWorkspaceBucket().prGroups = v },
+      get inboxIssues() { return self.getActiveWorkspaceBucket().inboxIssues },
+      set inboxIssues(v) { self.getActiveWorkspaceBucket().inboxIssues = v },
+      get dismissedIssueKeys() { return self.getActiveWorkspaceBucket().dismissedIssueKeys },
+      set dismissedIssueKeys(v) { self.getActiveWorkspaceBucket().dismissedIssueKeys = v },
+      get autoPilotEnabled() { return self.getActiveWorkspaceBucket().autoPilotEnabled },
+      set autoPilotEnabled(v) { self.getActiveWorkspaceBucket().autoPilotEnabled = v },
+      get issueSync() { return self.getActiveWorkspaceBucket().issueSync },
+      set issueSync(v) { self.getActiveWorkspaceBucket().issueSync = v },
+      get lastSyncedAt() { return self.getActiveWorkspaceBucket().lastSyncedAt },
+      set lastSyncedAt(v) { self.getActiveWorkspaceBucket().lastSyncedAt = v },
+      get recentNotices() { return self.getActiveWorkspaceBucket().recentNotices },
+      set recentNotices(v) { self.getActiveWorkspaceBucket().recentNotices = v },
+      get agentStats() { return self.store.agentStats },
+      set agentStats(v) { self.store.agentStats = v },
+      get roleMapping() { return self.store.roleMapping },
+      set roleMapping(v) { self.store.roleMapping = v }
+    }
     this.imBridge = new HarborImBridgeManager(
       orca.secrets,
       async (decision) => {
@@ -146,6 +217,7 @@ export class HarborOrchestrationEngine {
     await this.syncSettingsIntoProfile(settings)
     await this.imBridge.startConfiguredBridges(Boolean(settings.enableImBridge))
     this.configurePollTimer(Number(settings.pollIntervalSec ?? 120))
+    this.configureLockHeartbeatTimer()
     await this.updateStatusBar()
     // Non-blocking background probe of installed CLI agents, models, and gh auth
     void this.probeHostAndAlignDefaults(false)
@@ -155,6 +227,10 @@ export class HarborOrchestrationEngine {
     if (this.pollTimer) {
       clearInterval(this.pollTimer)
       this.pollTimer = null
+    }
+    if (this.lockHeartbeatTimer) {
+      clearInterval(this.lockHeartbeatTimer)
+      this.lockHeartbeatTimer = null
     }
     if (this.watchDebounceTimer) {
       clearTimeout(this.watchDebounceTimer)
@@ -197,6 +273,7 @@ export class HarborOrchestrationEngine {
           void this.broadcastState()
         }, 160)
       })
+      ;(this.pipelineWatcher as unknown as { unref?: () => void }).unref?.()
     } catch {
       // ignore fs.watch unsupported filesystems
     }
@@ -207,10 +284,52 @@ export class HarborOrchestrationEngine {
       clearInterval(this.pollTimer)
       this.pollTimer = null
     }
+    if (this.lockHeartbeatTimer) {
+      clearInterval(this.lockHeartbeatTimer)
+      this.lockHeartbeatTimer = null
+    }
     if (intervalSec >= 15) {
       this.pollTimer = setInterval(() => {
         void this.pollAndSyncNow()
       }, intervalSec * 1000)
+      this.pollTimer.unref?.()
+    }
+  }
+
+  private configureLockHeartbeatTimer(): void {
+    if (this.lockHeartbeatTimer) {
+      clearInterval(this.lockHeartbeatTimer)
+    }
+    // Renew owned Git-CAS leases every 15 minutes & sweep expired completed worktrees
+    this.lockHeartbeatTimer = setInterval(() => {
+      void this.maintainLocksAndWorktrees()
+    }, 15 * 60_000)
+    this.lockHeartbeatTimer.unref?.()
+  }
+
+  async maintainLocksAndWorktrees(): Promise<void> {
+    if (!this.rootPath || !hasHarborWorkspace(this.rootPath)) return
+    const settings = await this.orca.settings.get()
+    const leaseMins = Number(settings.lockLeaseMinutes ?? 120)
+    const retentionHours = Number(settings.worktreeRetentionHours ?? 24)
+    const me = getMachineIdentity()
+
+    for (const run of this.persisted.runs) {
+      if (run.stage === 'completed' || run.stage === 'closed_invalid') continue
+      if (run.lockHolder === me) {
+        await this.locks.renewLock(this.rootPath, run.issueKey, run.stage, leaseMins)
+      }
+    }
+
+    const manifest = loadWorkspaceManifest(this.rootPath)
+    const cleaned = await sweepExpiredWorktrees(
+      this.rootPath,
+      this.persisted.runs,
+      manifest,
+      retentionHours
+    )
+    if (cleaned > 0) {
+      await this.savePersisted()
     }
   }
 
@@ -239,31 +358,71 @@ export class HarborOrchestrationEngine {
   }
 
   private async loadPersisted(): Promise<void> {
-    const stored = await this.orca.storage.get(STORAGE_STATE_KEY)
+    const v2 = await this.orca.storage.get(STORAGE_STATE_KEY_V2)
+    if (v2 && typeof v2 === 'object' && !Array.isArray(v2)) {
+      const parsed = v2 as unknown as Partial<PersistedStoreV2>
+      const rawWorkspaces =
+        parsed.workspaces && typeof parsed.workspaces === 'object' ? parsed.workspaces : {}
+      const cleanWorkspaces: Record<string, WorkspaceRuntimeBucket> = {}
+      for (const [k, b] of Object.entries(rawWorkspaces)) {
+        if (!b || typeof b !== 'object') continue
+        cleanWorkspaces[k] = {
+          runs: Array.isArray(b.runs) ? b.runs : [],
+          pendingGates: Array.isArray(b.pendingGates) ? b.pendingGates : [],
+          prGroups: Array.isArray(b.prGroups) ? b.prGroups : [],
+          inboxIssues: Array.isArray(b.inboxIssues) ? b.inboxIssues : [],
+          dismissedIssueKeys: Array.isArray(b.dismissedIssueKeys) ? b.dismissedIssueKeys : [],
+          autoPilotEnabled: Boolean(b.autoPilotEnabled),
+          issueSync:
+            b.issueSync && typeof b.issueSync === 'object'
+              ? b.issueSync
+              : { ok: true, authRequired: false, checkedAt: null },
+          lastSyncedAt: typeof b.lastSyncedAt === 'number' ? b.lastSyncedAt : null,
+          recentNotices: Array.isArray(b.recentNotices) ? b.recentNotices : []
+        }
+      }
+      this.store = {
+        version: 2,
+        roleMapping: { ...DEFAULT_ROLE_MAPPING, ...(parsed.roleMapping ?? {}) },
+        agentStats:
+          parsed.agentStats && typeof parsed.agentStats === 'object' ? parsed.agentStats : {},
+        workspaces: cleanWorkspaces
+      }
+      return
+    }
+
+    const stored = await this.orca.storage.get(LEGACY_STORAGE_STATE_KEY)
     if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
       const data = stored as unknown as Partial<PersistedRuntimeData>
-      this.persisted = {
-        runs: Array.isArray(data.runs) ? data.runs : [],
-        pendingGates: Array.isArray(data.pendingGates) ? data.pendingGates : [],
-        prGroups: Array.isArray(data.prGroups) ? data.prGroups : [],
-        inboxIssues: Array.isArray(data.inboxIssues) ? data.inboxIssues : [],
-        dismissedIssueKeys: Array.isArray(data.dismissedIssueKeys) ? data.dismissedIssueKeys : [],
-        autoPilotEnabled: Boolean(data.autoPilotEnabled),
-        issueSync:
-          data.issueSync && typeof data.issueSync === 'object'
-            ? data.issueSync
-            : { ok: true, authRequired: false, checkedAt: null },
-        agentStats: data.agentStats && typeof data.agentStats === 'object' ? data.agentStats : {},
+      this.store = {
+        version: 2,
         roleMapping: { ...DEFAULT_ROLE_MAPPING, ...(data.roleMapping ?? {}) },
-        lastSyncedAt: typeof data.lastSyncedAt === 'number' ? data.lastSyncedAt : null,
-        recentNotices: Array.isArray(data.recentNotices) ? data.recentNotices : []
+        agentStats: data.agentStats && typeof data.agentStats === 'object' ? data.agentStats : {},
+        workspaces: {
+          [LEGACY_MIGRATION_BUCKET]: {
+            runs: Array.isArray(data.runs) ? data.runs : [],
+            pendingGates: Array.isArray(data.pendingGates) ? data.pendingGates : [],
+            prGroups: Array.isArray(data.prGroups) ? data.prGroups : [],
+            inboxIssues: Array.isArray(data.inboxIssues) ? data.inboxIssues : [],
+            dismissedIssueKeys: Array.isArray(data.dismissedIssueKeys)
+              ? data.dismissedIssueKeys
+              : [],
+            autoPilotEnabled: Boolean(data.autoPilotEnabled),
+            issueSync:
+              data.issueSync && typeof data.issueSync === 'object'
+                ? data.issueSync
+                : { ok: true, authRequired: false, checkedAt: null },
+            lastSyncedAt: typeof data.lastSyncedAt === 'number' ? data.lastSyncedAt : null,
+            recentNotices: Array.isArray(data.recentNotices) ? data.recentNotices : []
+          }
+        }
       }
     }
   }
 
   private async savePersisted(): Promise<void> {
-    const cleanJson = JSON.parse(JSON.stringify(this.persisted)) as JsonValue
-    await this.orca.storage.set(STORAGE_STATE_KEY, cleanJson)
+    const cleanJson = JSON.parse(JSON.stringify(this.store)) as JsonValue
+    await this.orca.storage.set(STORAGE_STATE_KEY_V2, cleanJson)
   }
 
   private pushNotice(msg: string): void {
@@ -612,6 +771,11 @@ export class HarborOrchestrationEngine {
     }
 
     const locks = await this.locks.listLocks(this.rootPath)
+    const fileConflicts = await detectCrossRunFileConflicts(
+      this.rootPath,
+      this.persisted.runs,
+      manifest
+    )
     const lessons = this.knowledge.loadLessons(this.rootPath)
     const contracts = this.knowledge.scanRepoContracts(this.rootPath, manifest)
 
@@ -727,6 +891,7 @@ export class HarborOrchestrationEngine {
         prGroups: this.persisted.prGroups,
         runs: this.persisted.runs.slice(0, 30),
         locks,
+        fileConflicts,
         lessons,
         contracts,
         agentStats: Object.values(this.persisted.agentStats),
@@ -1296,7 +1461,29 @@ export class HarborOrchestrationEngine {
       if (current.kind === 'readonly_agent') {
         run.stage = 'triaging'
         const triageExec = this.resolveNodeAgentAndModel(current, 'triage')
-        const report = this.runGuardedTriageAnalysis(run, manifest)
+        const roleRel =
+          typeof current.config.roleFile === 'string'
+            ? current.config.roleFile
+            : '.harbor/roles/triage.md'
+        const roleAbs = this.rootPath ? path.join(this.rootPath, roleRel) : ''
+        const rolePrompt =
+          roleAbs && existsSync(roleAbs) ? readFileSync(roleAbs, 'utf8').trim() : undefined
+        const similar = this.knowledge.searchHistoricalKnowledge(
+          this.rootPath,
+          `${run.issueTitle}\n${run.issueBody}`,
+          3
+        ).hits
+
+        const report = await runRealOrFallbackTriage({
+          rootPath: this.rootPath,
+          run,
+          manifest,
+          agent: triageExec.agent,
+          model: triageExec.model,
+          rolePrompt,
+          similarIssues: similar,
+          fallbackBuilder: () => this.runGuardedTriageAnalysis(run, manifest)
+        })
         run.triageReport = report
         run.targetSubRepos = report.targetSubRepos
         this.recordAgentDispatch(triageExec.agent)
@@ -1411,6 +1598,7 @@ export class HarborOrchestrationEngine {
 
       if (current.kind === 'linked_pr_group') {
         run.stage = 'creating_prs'
+        run.diffPreviews = await collectRunDiffPreviews(this.rootPath, run, manifest)
         const group = await this.assembleLinkedPrGroup(run, manifest)
         run.prGroup = group
         this.persisted.prGroups = [
@@ -1439,7 +1627,7 @@ export class HarborOrchestrationEngine {
             run.assignedReviewerAgent
           )
         }
-        const review = await this.executeCrossAgentReview(run, manifest)
+        const review = await this.executeCrossAgentReview(run, manifest, current)
         run.reviewReport = review
         if (run.prGroup) {
           run.prGroup.selectedReleaseLevel = review.suggestedReleaseLevel
@@ -1620,12 +1808,17 @@ export class HarborOrchestrationEngine {
         activeWtDir = isolatedWtDir
       }
 
+      if (activeWtDir !== subPath) {
+        provisionWorktreeEnvFiles(subPath, activeWtDir)
+      }
+
       run.worktrees[subId] = {
         ...(run.worktrees[subId] ?? {}),
         subRepoId: subId,
         branch: branchName,
         worktreePath: activeWtDir,
-        coderAgent: run.assignedCoderAgent
+        coderAgent: run.assignedCoderAgent,
+        codingCompleted: false
       }
       preparedWorktreeLines.push(
         `- **${sub.name}** (\`${sub.remoteSlug}\`, branch \`${branchName}\`): \`${path.relative(
@@ -1717,8 +1910,11 @@ export class HarborOrchestrationEngine {
               parsed.result?.terminalId ?? parsed.result?.outcome?.terminalId
             const wsId =
               parsed.result?.workspaceId ?? parsed.result?.outcome?.workspaceId
-            if (wsId) this.guardrails.registerWorkspace(wsId, 'managed_coding')
-            if (termId) this.guardrails.registerTerminal(termId, 'managed_coding')
+            const allowedWtRoots = Object.values(run.worktrees)
+              .map((w) => w.worktreePath)
+              .filter(Boolean)
+            if (wsId) this.guardrails.registerWorkspace(wsId, 'managed_coding', allowedWtRoots)
+            if (termId) this.guardrails.registerTerminal(termId, 'managed_coding', allowedWtRoots)
             for (const subId of Object.keys(run.worktrees)) {
               run.worktrees[subId] = {
                 ...run.worktrees[subId],
@@ -1884,11 +2080,11 @@ export class HarborOrchestrationEngine {
   ): Promise<LinkedPrGroup> {
     const mergeOrder = topologicalSortSubRepos(manifest.subRepos, run.targetSubRepos)
     const items: LinkedPrItem[] = []
-    const token = await this.orca.secrets.get('tracker.github.token')
 
     for (const subId of mergeOrder) {
       const sub = manifest.subRepos.find((s) => s.id === subId)
       if (!sub) continue
+      const token = await this.orca.secrets.get(`tracker.${sub.provider}.token`)
       const binding = run.worktrees[subId]
       const branch =
         binding?.branch ?? `harbor/issue-${String(run.issueNumber).replace(/[^a-zA-Z0-9_-]/g, '')}`
@@ -1964,39 +2160,42 @@ export class HarborOrchestrationEngine {
 
   private async executeCrossAgentReview(
     run: WorkflowRun,
-    manifest: HarborWorkspaceManifest
+    manifest: HarborWorkspaceManifest,
+    node?: PipelineNode
   ): Promise<CrossReviewReport> {
     this.recordAgentDispatch(run.assignedReviewerAgent)
-    const findings: CrossReviewReport['findings'] = []
+    const testFindings: CrossReviewReport['findings'] = []
     let testsPassed = true
 
-    // Inspect local worktrees for uncommitted issues, diff stats, or test failures
-    const diffSummaries: string[] = []
+    const rawDiffParts: string[] = []
     for (const subId of run.targetSubRepos) {
       const sub = manifest.subRepos.find((s) => s.id === subId)
       const wt = run.worktrees[subId]
       if (sub && wt?.worktreePath && existsSync(wt.worktreePath)) {
-        const diffStat = await execCommand('git', ['diff', '--shortstat', sub.defaultBranch || 'main'], {
+        const fullDiff = await execCommand('git', ['diff', sub.defaultBranch || 'main'], {
           cwd: wt.worktreePath,
-          timeoutMs: 8_000
+          timeoutMs: 12_000
         })
-        if (diffStat.code === 0 && diffStat.stdout.trim()) {
-          diffSummaries.push(`${sub.name}: ${diffStat.stdout.trim()}`)
+        if (fullDiff.code === 0 && fullDiff.stdout.trim()) {
+          const pruned = compressUnifiedDiffForReview(fullDiff.stdout, 10_000, 3_500)
+          if (pruned.compressed) {
+            rawDiffParts.push(`### Sub-Repository: ${sub.name} (${sub.id})\n${pruned.compressed}`)
+          }
         }
-      }
-      if (sub && wt?.worktreePath && existsSync(path.join(wt.worktreePath, 'package.json'))) {
-        const pkg = readFileSync(path.join(wt.worktreePath, 'package.json'), 'utf8')
-        if (pkg.includes('"test"')) {
-          const testRes = await execCommand('npm', ['test', '--silent'], {
+
+        const testSpec = detectPolyglotTestCommand(wt.worktreePath)
+        if (testSpec) {
+          const testRes = await execCommand(testSpec.cmd, testSpec.args, {
             cwd: wt.worktreePath,
-            timeoutMs: 45_000
+            timeoutMs: 60_000
           })
           if (testRes.code !== 0) {
             testsPassed = false
-            findings.push({
+            const errTail = (testRes.stderr || testRes.stdout).trim().slice(-220)
+            testFindings.push({
               severity: 'blocker',
               subRepoId: subId,
-              message: `Automated test suite failed in ${sub.name}: ${testRes.stderr.slice(0, 180)}`
+              message: `Automated test suite (${testSpec.label}) failed in ${sub.name}: ${errTail}`
             })
           }
         }
@@ -2004,7 +2203,7 @@ export class HarborOrchestrationEngine {
     }
 
     const lower = `${run.issueTitle} ${run.issueBody}`.toLowerCase()
-    const suggestedReleaseLevel: ReleaseLevel = /(?:breaking|major|重构)/i.test(lower)
+    const defaultReleaseLevel: ReleaseLevel = /(?:breaking|major|重构)/i.test(lower)
       ? 'major'
       : /(?:feat|feature|新增|支持)/i.test(lower)
         ? 'minor'
@@ -2012,24 +2211,41 @@ export class HarborOrchestrationEngine {
           ? 'none'
           : 'patch'
 
-    const suggestedActions = manifest.subRepos
+    const defaultActions = manifest.subRepos
       .filter((s) => run.targetSubRepos.includes(s.id))
       .flatMap((s) => s.releaseWorkflows ?? [])
 
-    return {
+    let rolePrompt: string | undefined
+    let sopSummary: string | undefined
+    if (this.rootPath && node) {
+      if (typeof node.config.roleFile === 'string') {
+        const rp = path.join(this.rootPath, node.config.roleFile)
+        if (existsSync(rp)) rolePrompt = readFileSync(rp, 'utf8').trim()
+      }
+      if (Array.isArray(node.config.sopFiles)) {
+        const sops: string[] = []
+        for (const sf of node.config.sopFiles) {
+          const sp = path.join(this.rootPath, String(sf))
+          if (existsSync(sp)) sops.push(readFileSync(sp, 'utf8').trim())
+        }
+        if (sops.length > 0) sopSummary = sops.join('\n\n')
+      }
+    }
+
+    return runRealOrFallbackCrossReview({
+      rootPath: this.rootPath,
+      run,
+      manifest,
       reviewerAgent: run.assignedReviewerAgent,
       reviewerModel: run.assignedReviewerModel,
-      verdict: findings.some((f) => f.severity === 'blocker') ? 'blocker' : 'approved',
-      round: run.reviewRound + 1,
-      summary: testsPassed
-        ? `Independent cross-review by ${run.assignedReviewerAgent} verified multi-repo contract alignment and test health.`
-        : `Cross-review detected blocking test failures requiring rework by ${run.assignedCoderAgent}.`,
-      findings,
+      rolePrompt,
+      sopSummary,
+      compressedDiff: rawDiffParts.join('\n\n'),
+      testFindings,
       testsPassed,
-      suggestedReleaseLevel,
-      suggestedActions,
-      evidencePaths: []
-    }
+      defaultReleaseLevel,
+      defaultActions
+    })
   }
 
   private async executeReleaseAndCloseNode(
@@ -2073,6 +2289,7 @@ export class HarborOrchestrationEngine {
 
     if (mode === 'close_invalid') {
       run.stage = 'closed_invalid'
+      run.completedAt = Date.now()
       const draft = sanitizePublicReply(
         run.triageReport?.publicSanitizedDraft || 'Closing as out-of-scope or non-actionable.',
         manifest.subRepos,
@@ -2082,6 +2299,13 @@ export class HarborOrchestrationEngine {
         await this.issueAdapter.closeIssue(manifest.issueSource, run.issueNumber, draft, token)
       }
       await this.locks.releaseLock(this.rootPath, run.issueKey)
+      const settings = await this.orca.settings.get()
+      await sweepExpiredWorktrees(
+        this.rootPath,
+        this.persisted.runs,
+        manifest,
+        Number(settings.worktreeRetentionHours ?? 24)
+      )
       this.pushNotice(`Auto-closed invalid issue ${run.issueKey}`)
       return
     }
@@ -2138,6 +2362,14 @@ export class HarborOrchestrationEngine {
 
     await this.locks.releaseLock(this.rootPath, run.issueKey)
     run.stage = 'completed'
+    run.completedAt = Date.now()
+    const settings = await this.orca.settings.get()
+    await sweepExpiredWorktrees(
+      this.rootPath,
+      this.persisted.runs,
+      manifest,
+      Number(settings.worktreeRetentionHours ?? 24)
+    )
     run.timeline.push({
       at: Date.now(),
       nodeId: node.id,
@@ -2290,7 +2522,6 @@ export class HarborOrchestrationEngine {
       }
     }
 
-    const token = await this.orca.secrets.get('tracker.github.token')
     const mergedRepos: string[] = []
     const isLocalDryRun = group.issueKey.startsWith('local:')
 
@@ -2305,6 +2536,7 @@ export class HarborOrchestrationEngine {
         continue
       }
 
+      const token = await this.orca.secrets.get(`tracker.${item.provider}.token`)
       const res = await this.codeAdapter.mergePullRequest(item, input.strategy, token)
       if (!res.ok) {
         this.pushNotice(`Atomic merge halted at ${item.subRepoName}: ${res.error}`)
@@ -2373,7 +2605,7 @@ export class HarborOrchestrationEngine {
       item.state = 'merged'
       item.mergedAt = Date.now()
     } else {
-      const token = await this.orca.secrets.get('tracker.github.token')
+      const token = await this.orca.secrets.get(`tracker.${item.provider}.token`)
       const res = await this.codeAdapter.mergePullRequest(item, input.strategy, token)
       if (!res.ok) {
         return { ok: false, error: res.error, state: await this.broadcastState() }
@@ -2386,9 +2618,40 @@ export class HarborOrchestrationEngine {
     if (group.items.every((it) => it.state === 'merged')) {
       const run = this.persisted.runs.find((r) => r.runId === group.runId)
       if (run) {
-        run.stage = 'completed'
-        this.persisted.pendingGates = this.persisted.pendingGates.filter((g) => g.runId !== run.runId)
-        await this.locks.releaseLock(this.rootPath, run.issueKey)
+        this.persisted.pendingGates = this.persisted.pendingGates.filter(
+          (g) => g.runId !== run.runId
+        )
+        run.pendingGateId = undefined
+        const manifest =
+          (this.rootPath && loadWorkspaceManifest(this.rootPath)) || {
+            version: 1,
+            projectName: 'Harbor',
+            issueSource: {
+              id: 'default',
+              provider: run.sourceProvider,
+              repoOrProject: run.sourceRepo,
+              isPublicCollectionRepo: run.isPublicSource
+            },
+            subRepos: []
+          }
+        const pipeline = this.rootPath
+          ? loadPipelineSpec(this.rootPath)
+          : loadPipelineSpec(process.cwd())
+        const curNode = pipeline.nodes.find((n) => n.id === run.currentNodeId)
+        const releaseNode =
+          (curNode ? this.findNextNode(pipeline, curNode, 'merged') : null) ??
+          pipeline.nodes.find(
+            (n) =>
+              n.kind === 'release_and_close' &&
+              (!n.config.mode || n.config.mode === 'release_and_close')
+          )
+        if (releaseNode) {
+          run.currentNodeId = releaseNode.id
+          await this.executeReleaseAndCloseNode(run, manifest, releaseNode)
+        } else {
+          run.stage = 'completed'
+          await this.locks.releaseLock(this.rootPath, run.issueKey)
+        }
       }
     }
     return { ok: true, state: await this.broadcastState() }
@@ -2450,9 +2713,20 @@ export class HarborOrchestrationEngine {
       }
     }
 
-    // When coding agent finishes, resume walking the DAG from the next node!
+    // When coding agent finishes, mark matching sub-repo binding(s) completed and advance only when ALL settled!
     if (payload.state === 'done' && matchingRun.stage === 'coding') {
-      const allSettled = Object.values(matchingRun.worktrees).length > 0
+      for (const wt of Object.values(matchingRun.worktrees)) {
+        if (
+          (payload.terminalId && wt.coderTerminalId === payload.terminalId) ||
+          (payload.workspaceId && wt.orcaWorkspaceId === payload.workspaceId)
+        ) {
+          wt.codingCompleted = true
+        }
+      }
+      const bindings = Object.values(matchingRun.worktrees)
+      const allSettled =
+        bindings.length > 0 &&
+        bindings.every((w) => (!w.coderTerminalId && !w.orcaWorkspaceId) || w.codingCompleted)
       if (allSettled && this.rootPath) {
         const manifest = loadWorkspaceManifest(this.rootPath)
         const pipeline = loadPipelineSpec(this.rootPath)

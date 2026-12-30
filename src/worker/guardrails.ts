@@ -6,6 +6,7 @@
 //    `glab mr merge`, `gh release create`, or `git push origin main/master` — reserving final merges
 //    and tag releases strictly for the Human Final Gate.
 
+import path from 'node:path'
 import type { JsonValue } from 'orca/worker'
 
 export type SessionAccessMode = 'readonly_triage' | 'managed_coding' | 'cross_review'
@@ -26,7 +27,7 @@ const FORBIDDEN_GIT_MERGE_OR_MAIN_PUSH = [
   /\bgh\s+pr\s+merge\b/i,
   /\bglab\s+mr\s+merge\b/i,
   /\bgh\s+release\s+create\b/i,
-  /\bgit\s+push\s+(?:--force\s+|-f\s+)?\S+\s+(?:HEAD:)?(?:refs\/heads\/)?(?:main|master)\b/i,
+  /\bgit\s+push\b[^\n;|&]*(?:\s+|:)(?:refs\/heads\/)?(?:main|master)(?:\s|$)/i,
   /\bgit\s+tag\s+-a\b/i
 ]
 
@@ -48,24 +49,88 @@ function extractShellCommandText(input: JsonValue): string {
   return ''
 }
 
+function extractTargetFilePath(input: JsonValue): string | null {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null
+  const rec = input as Record<string, JsonValue>
+  for (const key of ['path', 'Path', 'file_path', 'filePath', 'target_file', 'filename']) {
+    if (typeof rec[key] === 'string' && rec[key].trim()) {
+      return rec[key].trim()
+    }
+  }
+  return null
+}
+
+/** Expands nested `bash -c "..."` / `sh -c '...'` wrappers and splits chained shell segments. */
+export function expandShellSegments(cmdText: string): string[] {
+  if (!cmdText.trim()) return []
+  const segments = [cmdText]
+  const subShellMatches = cmdText.matchAll(/\b(?:ba|z)?sh\s+-c\s+(['"])([\s\S]*?)\1/g)
+  for (const m of subShellMatches) {
+    if (m[2]) segments.push(m[2])
+  }
+  const splitAll: string[] = []
+  for (const seg of segments) {
+    for (const part of seg.split(/\s*(?:&&|\|\||;|\n)\s*/)) {
+      if (part.trim()) splitAll.push(part.trim())
+    }
+  }
+  return splitAll
+}
+
 export class HarborGuardrails {
   private readonly workspaceModes = new Map<string, SessionAccessMode>()
   private readonly terminalModes = new Map<string, SessionAccessMode>()
+  private readonly allowedWriteRoots = new Map<string, string[]>()
 
-  registerWorkspace(workspaceId: string, mode: SessionAccessMode): void {
+  registerWorkspace(
+    workspaceId: string,
+    mode: SessionAccessMode,
+    writeRoots?: readonly string[]
+  ): void {
     this.workspaceModes.set(workspaceId, mode)
+    if (writeRoots && writeRoots.length > 0) {
+      this.allowedWriteRoots.set(
+        `ws:${workspaceId}`,
+        writeRoots.map((r) => path.resolve(r))
+      )
+    }
   }
 
-  registerTerminal(terminalId: string, mode: SessionAccessMode): void {
+  registerTerminal(
+    terminalId: string,
+    mode: SessionAccessMode,
+    writeRoots?: readonly string[]
+  ): void {
     this.terminalModes.set(terminalId, mode)
+    if (writeRoots && writeRoots.length > 0) {
+      this.allowedWriteRoots.set(
+        `term:${terminalId}`,
+        writeRoots.map((r) => path.resolve(r))
+      )
+    }
   }
 
   unregisterWorkspace(workspaceId: string): void {
     this.workspaceModes.delete(workspaceId)
+    this.allowedWriteRoots.delete(`ws:${workspaceId}`)
   }
 
   unregisterTerminal(terminalId: string): void {
     this.terminalModes.delete(terminalId)
+    this.allowedWriteRoots.delete(`term:${terminalId}`)
+  }
+
+  private getAllowedWriteRoots(
+    workspaceId?: string | null,
+    terminalId?: string | null
+  ): string[] | null {
+    if (terminalId && this.allowedWriteRoots.has(`term:${terminalId}`)) {
+      return this.allowedWriteRoots.get(`term:${terminalId}`) ?? null
+    }
+    if (workspaceId && this.allowedWriteRoots.has(`ws:${workspaceId}`)) {
+      return this.allowedWriteRoots.get(`ws:${workspaceId}`) ?? null
+    }
+    return null
   }
 
   getMode(workspaceId?: string | null, terminalId?: string | null): SessionAccessMode | null {
@@ -89,31 +154,49 @@ export class HarborGuardrails {
   }): { deny: string } | undefined {
     const mode = this.getMode(event.workspaceId, event.terminalId)
     const cmdText = extractShellCommandText(event.input)
+    const segments = expandShellSegments(cmdText)
 
     // Global Harbor guardrail for any Harbor-managed workspace/terminal (and explicit safety net)
-    if (mode !== null && cmdText) {
-      for (const pattern of FORBIDDEN_GIT_MERGE_OR_MAIN_PUSH) {
-        if (pattern.test(cmdText)) {
+    if (mode !== null && segments.length > 0) {
+      for (const seg of segments) {
+        for (const pattern of FORBIDDEN_GIT_MERGE_OR_MAIN_PUSH) {
+          if (pattern.test(seg)) {
+            return {
+              deny: 'Harbor Guardrail: Direct PR merge, tag release, or push to main/master is reserved for the Human Final Gate.'
+            }
+          }
+        }
+      }
+    }
+
+    // Path-sandboxed write boundary for `managed_coding` sessions when explicit worktree roots are registered
+    if (mode === 'managed_coding' && WRITE_TOOL_PATTERNS.some((wp) => wp.test(event.tool))) {
+      const allowedRoots = this.getAllowedWriteRoots(event.workspaceId, event.terminalId)
+      const targetFile = extractTargetFilePath(event.input)
+      if (allowedRoots && targetFile && path.isAbsolute(targetFile)) {
+        const resolvedTarget = path.resolve(targetFile)
+        const isInsideAllowed = allowedRoots.some(
+          (root) => resolvedTarget === root || resolvedTarget.startsWith(`${root}${path.sep}`)
+        )
+        if (!isInsideAllowed) {
           return {
-            deny: 'Harbor Guardrail: Direct PR merge, tag release, or push to main/master is reserved for the Human Final Gate.'
+            deny: `Harbor Worktree Sandbox: Coding session cannot mutate "${targetFile}" outside isolated issue worktrees.`
           }
         }
       }
     }
 
     if (mode === 'readonly_triage' || mode === 'cross_review') {
-      if (mode === 'readonly_triage') {
-        for (const wp of WRITE_TOOL_PATTERNS) {
-          if (wp.test(event.tool)) {
-            return {
-              deny: `Harbor Leak Guard: Read-only triage session cannot invoke file mutation tool "${event.tool}".`
-            }
+      for (const wp of WRITE_TOOL_PATTERNS) {
+        if (wp.test(event.tool)) {
+          return {
+            deny: `Harbor Leak Guard: "${mode}" session cannot invoke file mutation tool "${event.tool}".`
           }
         }
       }
-      if (cmdText) {
+      for (const seg of segments) {
         for (const pattern of FORBIDDEN_READONLY_SHELL) {
-          if (pattern.test(cmdText)) {
+          if (pattern.test(seg)) {
             return {
               deny: `Harbor Leak Guard: "${mode}" session cannot mutate git state or post external comments directly.`
             }
@@ -132,18 +215,21 @@ export class HarborGuardrails {
   }): { deny: string } | undefined {
     const mode = this.terminalModes.get(event.terminalId)
     if (!mode) return undefined
-    for (const pattern of FORBIDDEN_GIT_MERGE_OR_MAIN_PUSH) {
-      if (pattern.test(event.text)) {
-        return {
-          deny: 'Harbor Guardrail: Automated terminal input cannot merge PRs or push directly to main.'
+    const segments = expandShellSegments(event.text)
+    for (const seg of segments) {
+      for (const pattern of FORBIDDEN_GIT_MERGE_OR_MAIN_PUSH) {
+        if (pattern.test(seg)) {
+          return {
+            deny: 'Harbor Guardrail: Automated terminal input cannot merge PRs or push directly to main.'
+          }
         }
       }
-    }
-    if (mode === 'readonly_triage') {
-      for (const pattern of FORBIDDEN_READONLY_SHELL) {
-        if (pattern.test(event.text)) {
-          return {
-            deny: 'Harbor Leak Guard: Read-only triage terminal cannot execute mutating commands.'
+      if (mode === 'readonly_triage' || mode === 'cross_review') {
+        for (const pattern of FORBIDDEN_READONLY_SHELL) {
+          if (pattern.test(seg)) {
+            return {
+              deny: 'Harbor Leak Guard: Read-only terminal cannot execute mutating commands.'
+            }
           }
         }
       }

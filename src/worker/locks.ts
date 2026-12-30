@@ -187,6 +187,66 @@ export class GitRefLockManager {
     return { acquired: true, lock: lockPayload }
   }
 
+  /**
+   * Heartbeat lease renewal for an active run already owned by this machine.
+   * Uses `--force-with-lease` so a peer takeover on an expired lock is never clobbered.
+   */
+  async renewLock(
+    repoPath: string | null,
+    issueKey: string,
+    stage: string,
+    leaseMinutes = 120
+  ): Promise<boolean> {
+    const now = Date.now()
+    const machineId = getMachineIdentity()
+    const refName = lockRefForIssue(issueKey)
+
+    if (!repoPath || !existsSync(path.join(repoPath, '.git'))) {
+      const cur = this.inMemoryFallback.get(issueKey)
+      if (!cur || cur.machineId !== machineId) return false
+      cur.heartbeatAt = now
+      cur.stage = stage
+      cur.leaseUntil = now + leaseMinutes * 60_000
+      return true
+    }
+
+    const revRes = await execCommand('git', ['rev-parse', '--verify', refName], {
+      cwd: repoPath,
+      timeoutMs: 4_000
+    })
+    const existingSha = revRes.code === 0 ? revRes.stdout.trim() : ''
+    if (!existingSha) return false
+
+    const existingLock = await readLockFromCommit(repoPath, existingSha)
+    if (!existingLock || existingLock.machineId !== machineId) return false
+
+    const renewedPayload: GitTaskLock = {
+      ...existingLock,
+      stage,
+      heartbeatAt: now,
+      leaseUntil: now + leaseMinutes * 60_000,
+      expired: false
+    }
+    const commitSha = await createLockCommitObject(repoPath, renewedPayload)
+    if (!commitSha) return false
+
+    if (await hasOriginRemote(repoPath)) {
+      const pushRes = await execCommand(
+        'git',
+        ['push', `--force-with-lease=${refName}:${existingSha}`, 'origin', `${commitSha}:${refName}`],
+        { cwd: repoPath, timeoutMs: 12_000 }
+      )
+      if (pushRes.code !== 0) return false
+    }
+
+    const localRes = await execCommand(
+      'git',
+      ['update-ref', refName, commitSha, existingSha],
+      { cwd: repoPath, timeoutMs: 4_000 }
+    )
+    return localRes.code === 0
+  }
+
   async releaseLock(repoPath: string | null, issueKey: string): Promise<boolean> {
     const refName = lockRefForIssue(issueKey)
     if (!repoPath || !existsSync(path.join(repoPath, '.git'))) {
