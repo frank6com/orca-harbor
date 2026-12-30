@@ -39,10 +39,6 @@ export default defineConfig({
             text: '更新日志',
             link: '/guide/changelog',
             activeMatch: '^/guide/changelog'
-          },
-          {
-            text: 'GitHub',
-            link: 'https://github.com/frank6com/orca-harbor'
           }
         ],
         sidebar: [
@@ -106,10 +102,6 @@ export default defineConfig({
             text: 'Changelog',
             link: '/en/guide/changelog',
             activeMatch: '^/en/guide/changelog'
-          },
-          {
-            text: 'GitHub',
-            link: 'https://github.com/frank6com/orca-harbor'
           }
         ],
         sidebar: [
