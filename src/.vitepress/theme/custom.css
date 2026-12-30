@@ -39,6 +39,29 @@
 }
 
 /* ==========================================================================
+   Top Navbar "Return to GitHub Repository" Pill Button
+   ========================================================================== */
+@media (min-width: 768px) {
+  .VPNavBarMenu a.VPNavBarMenuLink[href*="github.com/frank6com/orca-harbor"] {
+    height: 30px;
+    line-height: 28px;
+    margin-left: 8px;
+    padding: 0 12px;
+    border-radius: 999px;
+    border: 1px solid var(--vp-c-divider);
+    background: var(--vp-c-bg-soft);
+    font-size: 13px;
+    font-weight: 600;
+    transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+  }
+
+  .VPNavBarMenu a.VPNavBarMenuLink[href*="github.com/frank6com/orca-harbor"]:hover {
+    border-color: var(--vp-c-brand-1);
+    color: var(--vp-c-brand-1);
+  }
+}
+
+/* ==========================================================================
    Home Page Vector Architecture & Quick-Start Cards (Zero Raw Screenshots)
    ========================================================================== */
 .VPHome .vp-doc.container {

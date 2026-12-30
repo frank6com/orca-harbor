@@ -16,10 +16,7 @@ export default defineConfig({
     logo: '/logo.svg',
     search: {
       provider: 'local'
-    },
-    socialLinks: [
-      { icon: 'github', link: 'https://github.com/frank6com/orca-harbor' }
-    ]
+    }
   },
 
   locales: {
@@ -32,12 +29,20 @@ export default defineConfig({
       themeConfig: {
         nav: [
           { text: '首页', link: '/' },
-          { text: '快速上手', link: '/guide/getting-started' },
-          { text: '闭环工作台', link: '/guide/closed-loop-workbench' },
-          { text: '流程编排器', link: '/guide/pipeline-designer' },
-          { text: '模型与 IM 审批', link: '/guide/models-and-mobile-im' },
-          { text: '多仓与记忆', link: '/guide/multi-repo-memory-locks' },
-          { text: '更新日志', link: '/guide/changelog' }
+          {
+            text: '使用指南',
+            link: '/guide/getting-started',
+            activeMatch: '^/guide/(?!changelog)'
+          },
+          {
+            text: '更新日志',
+            link: '/guide/changelog',
+            activeMatch: '^/guide/changelog'
+          },
+          {
+            text: 'GitHub 仓库',
+            link: 'https://github.com/frank6com/orca-harbor'
+          }
         ],
         sidebar: [
           {
@@ -89,12 +94,20 @@ export default defineConfig({
       themeConfig: {
         nav: [
           { text: 'Home', link: '/en/' },
-          { text: 'Getting Started', link: '/en/guide/getting-started' },
-          { text: 'Workbench', link: '/en/guide/closed-loop-workbench' },
-          { text: 'Pipeline Designer', link: '/en/guide/pipeline-designer' },
-          { text: 'Models & Mobile IM', link: '/en/guide/models-and-mobile-im' },
-          { text: 'Multi-Repo & Memory', link: '/en/guide/multi-repo-memory-locks' },
-          { text: 'Changelog', link: '/en/guide/changelog' }
+          {
+            text: 'Guide',
+            link: '/en/guide/getting-started',
+            activeMatch: '^/en/guide/(?!changelog)'
+          },
+          {
+            text: 'Changelog',
+            link: '/en/guide/changelog',
+            activeMatch: '^/en/guide/changelog'
+          },
+          {
+            text: 'GitHub Repo',
+            link: 'https://github.com/frank6com/orca-harbor'
+          }
         ],
         sidebar: [
           {
