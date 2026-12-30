@@ -99,10 +99,10 @@ features:
       <h3>随编排主仓分发的 <code>.harbor/</code> 规范</h3>
       <p>流水线拓扑、SOP 与防坑记忆随主仓 Git 共享；个人模型偏好与密钥独立保存在本机系统钥匙串中，协作者拉取主仓即开箱复用：</p>
       <pre class="hb-tree-box"><code>.harbor/
-├── workspace.yaml          # 主子仓清单、公网采集源与 dependsOn 拓扑
-├── pipeline.harbor.yaml    # 可调序流程编排与二维 DAG 定义
-├── roles/ &amp; sops/          # 各角色提示词与编码/复核标准作业规范
-└── memory/lessons.jsonl    # 自进化防坑规则库（按内容 Hash 自动去重）</code></pre>
+├── workspace.yaml        # 主子仓清单与 dependsOn 拓扑
+├── pipeline.harbor.yaml  # 可调序编排与二维 DAG 定义
+├── roles/ &amp; sops/        # 角色提示词与标准作业规范
+└── memory/lessons.jsonl  # 按内容 Hash 去重的防坑记忆</code></pre>
     </div>
   </section>
 </div>

@@ -43,19 +43,7 @@
    ========================================================================== */
 .VPHome .vp-doc.container {
   max-width: 1152px !important;
-  padding: 0 24px 48px !important;
-}
-
-@media (min-width: 640px) {
-  .VPHome .vp-doc.container {
-    padding: 0 48px 64px !important;
-  }
-}
-
-@media (min-width: 960px) {
-  .VPHome .vp-doc.container {
-    padding: 0 64px 72px !important;
-  }
+  padding: 0 0 72px !important;
 }
 
 .hb-home-wrap {

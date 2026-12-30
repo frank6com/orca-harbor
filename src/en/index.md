@@ -99,10 +99,10 @@ features:
       <h3>Shared <code>.harbor/</code> Multi-Repo Blueprint</h3>
       <p>Pipelines, SOPs, and evolving memory travel with your root orchestration repo in Git, while personal CLI model mappings and secrets stay encrypted in each developer's OS keyring:</p>
       <pre class="hb-tree-box"><code>.harbor/
-├── workspace.yaml          # Sub-repo inventory, tracker &amp; dependsOn graph
-├── pipeline.harbor.yaml    # Reorderable sequencer &amp; 2D visual DAG spec
-├── roles/ &amp; sops/          # Role prompts &amp; attached engineering SOPs
-└── memory/lessons.jsonl    # Content-hash deduped self-evolving guardrails</code></pre>
+├── workspace.yaml        # Sub-repos &amp; dependsOn graph
+├── pipeline.harbor.yaml  # Sequencer &amp; 2D DAG spec
+├── roles/ &amp; sops/        # Role prompts &amp; team SOPs
+└── memory/lessons.jsonl  # Content-hash deduped rules</code></pre>
     </div>
   </section>
 </div>
