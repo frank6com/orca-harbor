@@ -28,6 +28,16 @@ import type {
   SubRepoConfig,
   WorkflowRun
 } from '../shared/types'
+import {
+  formatLessonHitBadgeHtml,
+  renderConflictGuardBannerHtml,
+  renderInlineDiffPreviewsHtml
+} from './diff-drawer'
+import {
+  captureFocusAndScroll,
+  isUserActivelyEditingForm,
+  restoreFocusAndScroll
+} from './dom-focus'
 import { ICONS } from './icons'
 import { PANEL_CSS } from './styles'
 
@@ -99,6 +109,25 @@ interface UiDraftState {
 }
 
 let serverState: HarborDashboardState | null = null
+let imeComposing = false
+let deferredBackgroundState: HarborDashboardState | null = null
+
+document.addEventListener('compositionstart', () => {
+  imeComposing = true
+})
+document.addEventListener('compositionend', () => {
+  imeComposing = false
+})
+document.addEventListener('focusout', () => {
+  // Flush any background state update that arrived while the user was typing
+  setTimeout(() => {
+    if (deferredBackgroundState && !isUserActivelyEditingForm(imeComposing)) {
+      const pending = deferredBackgroundState
+      deferredBackgroundState = null
+      applyServerState(pending, false)
+    }
+  }, 60)
+})
 const ui: UiDraftState = {
   activeTab: 'workbench',
   toast: null,
@@ -161,13 +190,16 @@ function seedOnboardingFromDiscovery(disc: OnboardingDiscoveryView | null): void
   ui.checkedSubRepoIds = new Set(disc.subRepoCandidates.map((c) => c.id))
 }
 
-function applyServerState(next: HarborDashboardState): void {
+function applyServerState(next: HarborDashboardState, isBackgroundPush = false): void {
+  if (isBackgroundPush && isUserActivelyEditingForm(imeComposing)) {
+    deferredBackgroundState = next
+    return
+  }
+  deferredBackgroundState = null
   serverState = next
   if (!next.initialized && next.discovery) {
     seedOnboardingFromDiscovery(next.discovery)
   }
-  // Auto-probe Issue Source once when opening an initialized workspace so the user
-  // immediately sees either their real Open Issues queue OR the in-place auth prompt!
   if (
     next.initialized &&
     next.rootWorkspacePath &&
@@ -279,8 +311,10 @@ function render(): void {
     bodyHtml = renderActiveConsoleView(s, zh)
   }
 
+  const focusSnap = captureFocusAndScroll()
   rootEl.innerHTML = `${headerHtml}<div class="hb-content">${toastHtml}${bodyHtml}</div>`
   bindEvents(s, zh)
+  restoreFocusAndScroll(rootEl, focusSnap)
 }
 
 function renderHeader(s: HarborDashboardState, zh: boolean): string {
@@ -888,6 +922,8 @@ function renderWorkbenchTab(s: HarborDashboardState, zh: boolean): string {
       </div>
     `)
   } else {
+    const conflictBanner = renderConflictGuardBannerHtml(s.fileConflicts, zh)
+    if (conflictBanner) parts.push(conflictBanner)
     for (const run of activeRuns) {
       parts.push(renderUnifiedRunLifecycleCard(s, run, zh))
     }
@@ -1233,6 +1269,8 @@ function renderUnifiedRunLifecycleCard(
           : ''
       }
 
+      ${renderInlineDiffPreviewsHtml(run.diffPreviews, zh)}
+
       <div class="hb-field">
         <label class="hb-label">${
           zh
@@ -1522,9 +1560,12 @@ function renderMemoryAndStatsTab(s: HarborDashboardState, zh: boolean): string {
           (l) => `
         <div class="hb-track-box">
           <div class="hb-row-between">
-            <span class="hb-pill ${l.approved ? 'emerald' : 'amber'}">${
-              l.approved ? (zh ? '已生效规则' : 'ACTIVE') : zh ? '待确认草稿' : 'DRAFT'
-            }</span>
+            <div class="hb-row-wrap" style="gap:4px;">
+              <span class="hb-pill ${l.approved ? 'emerald' : 'amber'}">${
+                l.approved ? (zh ? '已生效规则' : 'ACTIVE') : zh ? '待确认草稿' : 'DRAFT'
+              }</span>
+              ${formatLessonHitBadgeHtml(l, zh)}
+            </div>
             <span class="hb-ws-path">${esc(l.subRepos.join(', '))}</span>
           </div>
           <div style="color:var(--hb-danger);font-size:11px;">✗ ${esc(l.antiPattern)}</div>
@@ -1550,7 +1591,7 @@ function renderMemoryAndStatsTab(s: HarborDashboardState, zh: boolean): string {
         <summary><span>${ICONS.plus} ${zh ? '手动新增团队防坑记忆' : 'Add Engineering Guardrail Rule'}</span></summary>
         <div style="display:flex;flex-direction:column;gap:6px;">
           <input class="hb-input mono" id="hb-les-repos" value="${esc(ui.newLessonRepos)}" placeholder="${
-            zh ? '适用子仓 (如 MoonServ, MoonApp 或 *)' : 'Sub-repos (e.g. MoonServ or *)'
+            zh ? '适用子仓 (如 shared-protocol, cloud-gateway 或 *)' : 'Sub-repos (e.g. cloud-gateway or *)'
           }" />
           <input class="hb-input" id="hb-les-anti" value="${esc(ui.newLessonAnti)}" placeholder="${
             zh ? '禁止的错误写法…' : 'Anti-pattern to avoid…'
@@ -2902,7 +2943,7 @@ function bindEvents(s: HarborDashboardState, zh: boolean): void {
 
 // Live subscriptions to Worker pushes, Orca Workspace Focus Switches, and Theme Switches!
 orca.plugin.on('harbor.stateChanged', (next) => {
-  applyServerState(next)
+  applyServerState(next, true)
 })
 
 orca.plugin.on('harbor.switchTab', ({ tab, imPlatform }) => {
