@@ -4,7 +4,7 @@ layout: home
 hero:
   name: "Harbor"
   text: "Serverless Multi-Repo Visual AI Workflow Engine"
-  tagline: "Built for Orca Desktop · 100% Free & Open Source · Zero Cloud Server · Orchestrate your local Codex, CodeBuddy & Antigravity subscriptions across multi-repo Issue Triage → Mobile IM Approval → Isolated Worktree Coding → Cross-Agent PR Review → Topological Atomic Group Merge → Self-Evolving Memory."
+  tagline: "Built for Orca Desktop · 100% Free & Open Source · Zero Cloud Server · Orchestrate your local Codex, CodeBuddy & Antigravity subscriptions across Issue Triage, Mobile IM Approvals, Isolated Worktree Coding, Cross-Agent PR Review, and Topological Atomic Group Merge."
   image:
     src: /logo.svg
     alt: Harbor Anchor Logo
@@ -29,35 +29,80 @@ features:
   - title: Dual-Track Public/Private Leak Guard
     details: Poll issues from a dedicated public feedback repo while fencing triage agents in read-only hooks, generating private sub-repo architectural plans alongside sanitized public replies.
   - title: Serverless Git-CAS Distributed Task Locks
-    details: Prevents teammates from double-claiming the same issue using atomic Git plumbing pushes to refs/harbor/locks/* with lease heartbeats — zero cloud server and zero branch pollution.
+    details: Prevents teammates from double-claiming the same issue using atomic Git plumbing pushes to refs/harbor/locks/* with background lease heartbeats — zero cloud server and zero branch noise.
   - title: Serverless Mobile IM Approval Cards
-    details: Outbound WebSocket & long-polling bridges for Feishu/Lark, DingTalk Stream, Telegram, Slack Socket Mode, and WeCom let you approve plans and dispatch local agents from your phone.
+    details: Outbound WebSocket & long-polling bridges for Feishu/Lark (native binary pbbp2.Frame), DingTalk Stream, Telegram, Slack Socket Mode, and WeCom let you dispatch local agents from your phone.
   - title: Cross-Agent Review & Topological Group Merge
-    details: Enforces distinct Coding vs. Review agents with max rework guards and rate-limit failover, then merges linked multi-repo PRs atomically in upstream-first dependsOn order.
+    details: Enforces distinct Coding vs. Review agents with Parallel Worktree Conflict Guard and rate-limit failover, then merges linked multi-repo PRs atomically in upstream-first dependsOn order.
   - title: Bilingual BM25 RAG & Self-Evolving Memory
-    details: Indexes historical resolved issues and cross-repo contracts locally, distilling review pushbacks and maintainer guidance into .harbor/memory/lessons.jsonl over time.
+    details: Indexes historical resolved issues and cross-repo contracts locally, deduplicating review pushbacks and maintainer rules by content hash into .harbor/memory/lessons.jsonl.
 ---
 
-## Functional UI Tour
+<div class="hb-home-wrap">
+  <section class="hb-arch-card">
+    <div class="hb-arch-head">
+      <span class="hb-kicker">END-TO-END MULTI-REPO ARCHITECTURE</span>
+      <h2 class="hb-arch-title">A Fully Customizable Local-First Multi-Repo Delivery Loop</h2>
+      <p class="hb-arch-sub">Every stage below can be reordered, inserted, removed, or rebound to different local CLI models in the visual Pipeline Designer — consuming zero GitHub Actions AI minutes.</p>
+    </div>
+    <div class="hb-flow-grid">
+      <div class="hb-flow-step">
+        <span class="hb-flow-idx">01</span>
+        <strong>Issue Poll &amp; Git-CAS Lock</strong>
+        <span>Polls root or public feedback issues and claims atomic refs/harbor/locks/*</span>
+      </div>
+      <div class="hb-flow-step">
+        <span class="hb-flow-idx">02</span>
+        <strong>BM25 RAG &amp; Guardrail Recall</strong>
+        <span>Injects historical root causes, cross-repo API contracts &amp; project lessons</span>
+      </div>
+      <div class="hb-flow-step">
+        <span class="hb-flow-idx">03</span>
+        <strong>Read-Only Dual-Track Triage</strong>
+        <span>Fences file writes while producing private repo targets &amp; sanitized replies</span>
+      </div>
+      <div class="hb-flow-step accent">
+        <span class="hb-flow-idx">04</span>
+        <strong>Desktop / Mobile IM Gate</strong>
+        <span>Approve sub-repos and assign a local coding agent in Orca or on your phone</span>
+      </div>
+      <div class="hb-flow-step">
+        <span class="hb-flow-idx">05</span>
+        <strong>Isolated Worktree Coding</strong>
+        <span>Provisions per-repo branches &amp; .env files with live cross-run Conflict Guard</span>
+      </div>
+      <div class="hb-flow-step">
+        <span class="hb-flow-idx">06</span>
+        <strong>Heterogeneous Cross-Review</strong>
+        <span>Audits pruned diffs &amp; polyglot test suites with a distinct reviewer agent</span>
+      </div>
+      <div class="hb-flow-step emerald">
+        <span class="hb-flow-idx">07</span>
+        <strong>Topological Merge &amp; Release</strong>
+        <span>Merges linked PRs in dependsOn order, tags SemVer releases &amp; distills memory</span>
+      </div>
+    </div>
+  </section>
 
-### 1. Dynamic Reorderable Pipeline Sequencer
-
-![Harbor Reorderable Pipeline Sequencer](/screenshots/08-pipeline-sequencer.png)
-
-*Freely reorder steps (Move Up / Move Down), insert new stages between any two steps, and configure role slots & SOP checklists inline.*
-
-### 2. Full-Screen 2D Visual DAG Canvas
-
-![Harbor 2D Visual DAG Canvas](/screenshots/09-pipeline-dag-canvas.png)
-
-*Live 3-way conflict-free synchronization between the Step Sequencer, 2D Bezier DAG Canvas, and .harbor/pipeline.harbor.yaml.*
-
-### 3. Closed-Loop Workbench: Dual-Track Triage Gate & Topological PR Group Merge
-
-![Workbench Triage Human Gate](/screenshots/02-workbench-triage-gate.png)
-
-*Read-only triage emits internal private sub-repo targets alongside a sanitized public reply draft for maintainer approval.*
-
-![Topological Linked PR Group Atomic Merge](/screenshots/03-atomic-pr-group-merge.png)
-
-*After heterogeneous Cross-Agent PR Review passes, merge all linked sub-repo PRs in topological dependency order with conditional SemVer tags and GitHub Actions.*
+  <section class="hb-quick-grid">
+    <div class="hb-quick-card">
+      <span class="hb-kicker">ZERO-BUILD INSTALL</span>
+      <h3>Install in 30 Seconds from Git URL</h3>
+      <p>The <code>main</code> branch maintains zero external npm runtime dependencies — paste the repository URL directly inside Orca with no build step required:</p>
+      <div class="hb-code-box">
+        <div class="hb-code-label">Orca → Settings → Plugins → Add plugin → From a Git URL…</div>
+        <code>https://github.com/frank6com/orca-harbor.git</code>
+      </div>
+    </div>
+    <div class="hb-quick-card">
+      <span class="hb-kicker">WORKFLOW AS CODE</span>
+      <h3>Shared <code>.harbor/</code> Multi-Repo Blueprint</h3>
+      <p>Pipelines, SOPs, and evolving memory travel with your root orchestration repo in Git, while personal CLI model mappings and secrets stay encrypted in each developer's OS keyring:</p>
+      <pre class="hb-tree-box"><code>.harbor/
+├── workspace.yaml          # Sub-repo inventory, tracker &amp; dependsOn graph
+├── pipeline.harbor.yaml    # Reorderable sequencer &amp; 2D visual DAG spec
+├── roles/ &amp; sops/          # Role prompts &amp; attached engineering SOPs
+└── memory/lessons.jsonl    # Content-hash deduped self-evolving guardrails</code></pre>
+    </div>
+  </section>
+</div>

@@ -38,7 +38,200 @@
   --hb-frame-shadow: 0 22px 48px -16px rgba(0, 0, 0, 0.68);
 }
 
-/* Wide CustomEditor screenshots (08 & 09) */
+/* ==========================================================================
+   Home Page Vector Architecture & Quick-Start Cards (Zero Raw Screenshots)
+   ========================================================================== */
+.VPHome .vp-doc.container {
+  max-width: 1152px !important;
+  padding: 0 24px 48px !important;
+}
+
+@media (min-width: 640px) {
+  .VPHome .vp-doc.container {
+    padding: 0 48px 64px !important;
+  }
+}
+
+@media (min-width: 960px) {
+  .VPHome .vp-doc.container {
+    padding: 0 64px 72px !important;
+  }
+}
+
+.hb-home-wrap {
+  margin-top: 2.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.hb-arch-card,
+.hb-quick-card {
+  border-radius: 14px;
+  background: var(--vp-c-bg-soft);
+  border: 1px solid var(--vp-c-divider);
+  padding: 1.65rem 1.75rem;
+}
+
+.hb-arch-head {
+  margin-bottom: 1.35rem;
+}
+
+.hb-kicker {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vp-c-brand-1);
+  margin-bottom: 0.35rem;
+}
+
+.hb-arch-title {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: none !important;
+  font-size: 1.35rem !important;
+  line-height: 1.35 !important;
+  font-weight: 700 !important;
+  color: var(--vp-c-text-1);
+}
+
+.hb-arch-sub {
+  margin: 0.45rem 0 0 !important;
+  font-size: 0.92rem;
+  color: var(--vp-c-text-2);
+  line-height: 1.6;
+}
+
+.hb-flow-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.85rem;
+}
+
+.hb-flow-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  padding: 0.95rem 1.05rem;
+  border-radius: 11px;
+  background: var(--vp-c-bg);
+  border: 1px solid var(--vp-c-divider);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.hb-flow-step:hover {
+  border-color: var(--vp-c-brand-1);
+  transform: translateY(-1px);
+}
+
+.hb-flow-step.accent {
+  border-color: rgba(59, 130, 246, 0.38);
+  background: linear-gradient(180deg, var(--vp-c-brand-soft), var(--vp-c-bg));
+}
+
+.hb-flow-step.emerald {
+  border-color: rgba(16, 185, 129, 0.38);
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.11), var(--vp-c-bg));
+}
+
+.hb-flow-idx {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--vp-c-brand-1);
+}
+
+.hb-flow-step.emerald .hb-flow-idx {
+  color: #10b981;
+}
+
+.hb-flow-step strong {
+  font-size: 0.94rem;
+  font-weight: 650;
+  color: var(--vp-c-text-1);
+  line-height: 1.35;
+}
+
+.hb-flow-step span:last-child {
+  font-size: 0.82rem;
+  color: var(--vp-c-text-2);
+  line-height: 1.5;
+}
+
+.hb-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+
+@media (max-width: 820px) {
+  .hb-quick-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.hb-quick-card h3 {
+  margin: 0.15rem 0 0.5rem !important;
+  font-size: 1.12rem !important;
+  font-weight: 700 !important;
+  color: var(--vp-c-text-1);
+}
+
+.hb-quick-card p {
+  margin: 0 0 0.95rem !important;
+  font-size: 0.88rem;
+  color: var(--vp-c-text-2);
+  line-height: 1.6;
+}
+
+.hb-code-box {
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  background: var(--vp-c-bg);
+  border: 1px solid var(--vp-c-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.hb-code-label {
+  font-size: 0.75rem;
+  color: var(--vp-c-text-3);
+}
+
+.hb-code-box code {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.86rem;
+  color: var(--vp-c-brand-1) !important;
+  background: transparent !important;
+  padding: 0 !important;
+  word-break: break-all;
+}
+
+.hb-tree-box {
+  margin: 0 !important;
+  padding: 0.85rem 1rem !important;
+  border-radius: 10px;
+  background: var(--vp-c-bg) !important;
+  border: 1px solid var(--vp-c-divider);
+  overflow-x: auto;
+}
+
+.hb-tree-box code {
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.79rem !important;
+  line-height: 1.58 !important;
+  color: var(--vp-c-text-1) !important;
+  background: transparent !important;
+  padding: 0 !important;
+}
+
+/* ==========================================================================
+   Inner Guide Chapter Screenshots
+   ========================================================================== */
 .vp-doc img[src*="08-pipeline-"],
 .vp-doc img[src*="09-pipeline-"] {
   display: block;
@@ -53,7 +246,6 @@
   box-shadow: var(--hb-frame-shadow);
 }
 
-/* Vertical IDE Sidebar screenshots (01 - 07) */
 .vp-doc img[src*="01-"],
 .vp-doc img[src*="02-"],
 .vp-doc img[src*="03-"],
@@ -73,7 +265,6 @@
   box-shadow: var(--hb-frame-shadow);
 }
 
-/* Centered subtle captions directly following screenshot paragraphs */
 .vp-doc p:has(> img[src*="/screenshots/"]) + p > em:only-child {
   display: block;
   text-align: center;
