@@ -6,12 +6,12 @@ All notable changes to **Harbor (`frank6com.harbor`)** are documented in this fi
 
 
 
-## [1.0.0] - 2026-12-30
+## [0.10.0] - 2026-12-30
 
 ### Added
 - Focus-preserving & IME-safe panel render controller (`dom-focus.ts`) preventing background polling updates from interrupting active form input or cursor selection.
 - Workbench **Parallel Worktree Conflict Guard** warning banner, expandable **Inline Multi-Repo Diff Preview** drawer (`diff-drawer.ts`), and deduplicated memory hit-count badges (`×N`).
-- Comprehensive `v1.0.0` automated verification suite (`test/harbor-v1-upgrades.test.ts`) covering workspace isolation, diff pruning, Conflict Guard, `beads` memory dedup, Feishu binary frames, YAML block scalars, and worktree path sandboxes.
+- Comprehensive `0.x` upgrade verification suite (`test/harbor-upgrades.test.ts`) covering workspace isolation, diff pruning, Conflict Guard, `beads` memory dedup, Feishu binary frames, YAML block scalars, and worktree path sandboxes.
 
 ## [0.9.0] - 2026-12-30
 
