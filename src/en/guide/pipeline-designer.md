@@ -1,25 +1,21 @@
-# Reorderable Step Sequencer & 2D Visual DAG Canvas
+# Pipeline Designer
 
 Every stage in Harbor is user-configurable. Click **Edit Steps** in the sidebar or open `.harbor/pipeline.harbor.yaml` in Orca to launch Harbor's full-screen **Custom Pipeline Editor**, featuring live 3-way synchronization between the **Step Sequencer**, **2D Bezier DAG Canvas**, and **YAML source** (with 50-step Undo/Redo and live DAG validation).
 
----
-
-## 1. Dynamic Reorderable Step Sequencer
+## Reorderable Step Sequencer
 
 The default **Step Sequencer** lets you reshape your workflow without touching raw node wires:
 
 - **3 One-Click Workflow Templates**: Switch between *Dual-Gate Enterprise Loop*, *Fast Single-Gate Autopilot*, and *Lean Quota-Saving Loop*, then customize any step further.
-- **Move Any Step Up or Down**: Every stage after the entry trigger includes **`↑ Move Up`** and **`↓ Move Down`** controls to swap execution order immediately.
-- **Insert or Remove Stages Anywhere**: Click **`+ Insert New Stage After Step k`** between any two steps to add extra analysis, coding, test-writing, security review, or human approval gates; removing a step automatically bridges its upstream and downstream neighbors.
+- **Move Any Step Up or Down**: Every stage after the entry trigger includes `↑ Move Up` and `↓ Move Down` controls to swap execution order immediately.
+- **Insert or Remove Stages Anywhere**: Click `+ Insert New Stage After Step k` between any two steps to add analysis, coding, test-writing, security review, or human approval gates; removing a step automatically bridges its upstream and downstream neighbors.
 - **Inline Stage Configuration**: Expand any step card in place to bind role slots, role prompt files (`.harbor/roles/*.md`), SOP checklists, and sanitization policies.
 
 ![Harbor Dynamic Step Sequencer](/screenshots/08-pipeline-sequencer.png)
 
-*Step Sequencer mode: reorder steps up/down, insert new stages between any pair of steps, and expand inline parameter forms — synced live with the sidebar Workbench.*
+> Step Sequencer mode: reorder steps up/down, insert new stages between any pair of steps, and expand inline parameter forms — synced live with the sidebar Workbench.
 
----
-
-## 2. 2D Visual Bezier DAG Canvas
+## 2D Visual Bezier DAG Canvas
 
 Switch to **2D Visual Node Canvas** whenever you want to inspect or wire multi-branch `condition_router` paths and rework loop guards visually:
 
@@ -28,11 +24,9 @@ Switch to **2D Visual Node Canvas** whenever you want to inspect or wire multi-b
 
 ![Harbor 2D Visual DAG Canvas](/screenshots/09-pipeline-dag-canvas.png)
 
-*2D Visual DAG Canvas showing 3-way triage routing and bounded rework loop guards alongside the structured Multi-Repo Coding Agent inspector drawer.*
+> 2D Visual DAG Canvas showing 3-way triage routing and bounded rework loop guards alongside the structured Multi-Repo Coding Agent inspector drawer.
 
----
-
-## 3. Built-In 9 Pipeline Node Types
+## Built-In Pipeline Node Types
 
 | Node Kind | Purpose & Configurable Capabilities |
 | :--- | :--- |

@@ -1,12 +1,10 @@
-# Live CLI Model Probing & Serverless Mobile IM Approvals
+# Local Models & Mobile IM
 
 Harbor runs **100% locally inside your Orca desktop app** — zero central relay server and zero cloud CI AI charges — orchestrating the AI coding tools and subscriptions already installed on your machine.
 
----
+## Live Local CLI Model Probing
 
-## 1. Native Per-Software Live Model Probing
-
-In the **Setup** tab, Harbor detects installed local AI coding CLIs and queries each tool's **native model discovery interface** in real time so you never have to guess or manually type obscure model IDs:
+In the **Setup** tab, Harbor detects installed local AI coding CLIs and queries each tool's **native model discovery interface** in real time so you never have to guess obscure model IDs:
 
 - **Codex**: Probes real available Codex models and reasoning effort levels (`low` / `medium` / `high` / `xhigh`).
 - **CodeBuddy / WorkBuddy**: Extracts supported CLI models and local user-configured models directly from `codebuddy`.
@@ -17,17 +15,15 @@ Each pipeline role slot (`triage`, `coder`, `reviewer`, plus any custom slots de
 
 ![Pipeline Role Slots & Live Probed CLI Models](/screenshots/06-role-models-presets.png)
 
-*Bind each pipeline role slot to real models probed live from installed local CLIs, plus configure automatic Quota Failover.*
+> Bind each pipeline role slot to real models probed live from installed local CLIs, plus configure automatic Quota Failover.
 
----
-
-## 2. Serverless Mobile IM Remote Approval Cards
+## Serverless Mobile IM Remote Approvals
 
 Away from your desk? Harbor requires **zero public IP, zero cloud webhook server, and zero tunnel (no ngrok/frp)**. Using outbound long-connection and long-polling protocols, Harbor pushes interactive triage and merge approval cards straight to your phone so a single tap dispatches your local desktop agents:
 
 | Platform | Serverless Transport | Remote Capability |
 | :--- | :--- | :--- |
-| **Feishu / Lark** | **WebSocket Long-Connection** | Interactive mobile approval cards with 1-tap *Approve & Dispatch*, *Override Agent*, or *Reject* callbacks. |
+| **Feishu / Lark** | **WebSocket Long-Connection** | Interactive mobile approval cards with `<10ms` binary frame ACKs for *Approve & Dispatch*, *Override Agent*, or *Reject*. |
 | **DingTalk** | Webhook + **Stream Mode** | Instant mobile Markdown/ActionCard notifications, plus two-way button callbacks when Stream credentials are provided. |
 | **Telegram** | Outbound `getUpdates` **Long-Polling** | Zero webhook setup — tap inline `[Approve]` / `[Reject]` buttons on your phone to unblock local runs immediately. |
 | **Slack** | **Socket Mode** (`xapp-` + `xoxb-`) | Receives Block Kit interactive button actions over Slack's outbound WebSocket connection. |
@@ -39,4 +35,4 @@ All IM credentials and issue tracker tokens (GitHub PAT, GitLab, Gitea, Jira, Ze
 
 ![Serverless Mobile IM Remote Approval Wizard](/screenshots/07-mobile-im-wizard.png)
 
-*Dedicated per-platform setup wizard for Feishu, DingTalk, Telegram, Slack, and WeCom with OS-keyring encryption and automatic gh CLI auth detection.*
+> Dedicated per-platform setup wizard for Feishu, DingTalk, Telegram, Slack, and WeCom with OS-keyring encryption and automatic `gh` CLI auth detection.

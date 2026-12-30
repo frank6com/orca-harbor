@@ -8,7 +8,6 @@ export default defineConfig({
   title: 'Harbor',
   lastUpdated: true,
   head: [
-    ['meta', { name: 'color-scheme', content: 'light dark' }],
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}logo.svg` }]
   ],
 
@@ -16,7 +15,10 @@ export default defineConfig({
     logo: '/logo.svg',
     search: {
       provider: 'local'
-    }
+    },
+    socialLinks: [
+      { icon: 'github', link: 'https://github.com/frank6com/orca-harbor' }
+    ]
   },
 
   locales: {
@@ -24,13 +26,12 @@ export default defineConfig({
       label: '简体中文',
       lang: 'zh-CN',
       title: 'Harbor',
-      description:
-        '面向 Orca 桌面端的零云服务器、可自由编排多仓库（Multi-Repo）异构 AI Agent 研发闭环引擎',
+      description: '面向 Orca 桌面端的多仓库 AI Agent 可视化研发闭环引擎',
       themeConfig: {
         nav: [
           { text: '首页', link: '/' },
           {
-            text: '使用指南',
+            text: '指南',
             link: '/guide/getting-started',
             activeMatch: '^/guide/(?!changelog)'
           },
@@ -40,30 +41,30 @@ export default defineConfig({
             activeMatch: '^/guide/changelog'
           },
           {
-            text: 'GitHub 仓库',
+            text: 'GitHub',
             link: 'https://github.com/frank6com/orca-harbor'
           }
         ],
         sidebar: [
           {
-            text: '入门与初始化',
+            text: '开始使用',
             items: [
-              { text: '快速上手与主仓自动引导', link: '/guide/getting-started' }
+              { text: '快速上手', link: '/guide/getting-started' }
             ]
           },
           {
-            text: '核心研发闭环',
+            text: '核心功能',
             items: [
-              { text: '闭环工作台：初审、编码与联动合入', link: '/guide/closed-loop-workbench' },
-              { text: '可视化顺序编排器与二维 DAG 画布', link: '/guide/pipeline-designer' }
+              { text: '闭环工作台', link: '/guide/closed-loop-workbench' },
+              { text: '可视化流程编排', link: '/guide/pipeline-designer' },
+              { text: '本机模型与手机审批', link: '/guide/models-and-mobile-im' },
+              { text: '多仓矩阵、锁与记忆', link: '/guide/multi-repo-memory-locks' }
             ]
           },
           {
-            text: '本地算力与团队协同',
+            text: '版本记录',
             items: [
-              { text: '本机实时模型直拉与手机 IM 审批', link: '/guide/models-and-mobile-im' },
-              { text: '多仓矩阵、Git 分布式锁与自进化记忆', link: '/guide/multi-repo-memory-locks' },
-              { text: '版本演进与更新日志', link: '/guide/changelog' }
+              { text: '更新日志', link: '/guide/changelog' }
             ]
           }
         ],
@@ -72,14 +73,17 @@ export default defineConfig({
           level: [2, 3]
         },
         docFooter: {
-          prev: '上一篇',
-          next: '下一篇'
+          prev: '上一页',
+          next: '下一页'
         },
         lastUpdated: {
           text: '最后更新于'
         },
+        darkModeSwitchLabel: '外观',
+        sidebarMenuLabel: '菜单',
+        returnToTopLabel: '返回顶部',
         footer: {
-          message: '基于 MIT 协议开源 · 100% 免费、零中心云服务器依赖',
+          message: '基于 MIT 协议开源发布',
           copyright: 'Copyright © 2026 frank6com'
         }
       }
@@ -89,8 +93,7 @@ export default defineConfig({
       lang: 'en-US',
       link: '/en/',
       title: 'Harbor',
-      description:
-        'Serverless Multi-Repo Visual AI Workflow Engine for Orca Desktop',
+      description: 'Serverless Multi-Repo Visual AI Workflow Engine for Orca Desktop',
       themeConfig: {
         nav: [
           { text: 'Home', link: '/en/' },
@@ -105,35 +108,35 @@ export default defineConfig({
             activeMatch: '^/en/guide/changelog'
           },
           {
-            text: 'GitHub Repo',
+            text: 'GitHub',
             link: 'https://github.com/frank6com/orca-harbor'
           }
         ],
         sidebar: [
           {
-            text: 'Onboarding',
+            text: 'Getting Started',
             items: [
-              { text: 'Quick Start & Auto-Discovery', link: '/en/guide/getting-started' }
+              { text: 'Quick Start', link: '/en/guide/getting-started' }
             ]
           },
           {
-            text: 'Core Delivery Loop',
+            text: 'Core Guides',
             items: [
-              { text: 'Closed-Loop Workbench & Atomic Merge', link: '/en/guide/closed-loop-workbench' },
-              { text: 'Step Sequencer & 2D Visual DAG Canvas', link: '/en/guide/pipeline-designer' }
+              { text: 'Closed-Loop Workbench', link: '/en/guide/closed-loop-workbench' },
+              { text: 'Pipeline Designer', link: '/en/guide/pipeline-designer' },
+              { text: 'Local Models & Mobile IM', link: '/en/guide/models-and-mobile-im' },
+              { text: 'Multi-Repo, Locks & Memory', link: '/en/guide/multi-repo-memory-locks' }
             ]
           },
           {
-            text: 'Local Agents & Collaboration',
+            text: 'Releases',
             items: [
-              { text: 'Live CLI Models & Mobile IM Approvals', link: '/en/guide/models-and-mobile-im' },
-              { text: 'Multi-Repo Matrix, Git Locks & Memory', link: '/en/guide/multi-repo-memory-locks' },
-              { text: 'Release Changelog', link: '/en/guide/changelog' }
+              { text: 'Changelog', link: '/en/guide/changelog' }
             ]
           }
         ],
         footer: {
-          message: 'Released under the MIT License · 100% Free & Serverless',
+          message: 'Released under the MIT License',
           copyright: 'Copyright © 2026 frank6com'
         }
       }
