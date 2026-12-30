@@ -35,10 +35,10 @@
 
 管理员在侧边栏（或手机 IM 卡片）点击 **「批准并派发 Agent 开工」** 后：
 
-1. **自动创建隔离子仓 Worktree**：Harbor 为所有勾选的目标子仓分别切出独立分支与 `.harbor/worktrees/issue-<N>/<subRepo>` 隔离工作树，绝不干扰你当前正在阅读或手写的主工作区分支。
-2. **挂载主仓 SOP 与防坑记忆编码**：启动指定的编码 Agent（例如 `Codex`），自动注入本次管理员批示、挂载的 SOP 清单以及匹配这些子仓的历史防坑规则。
+1. **自动创建隔离子仓 Worktree 与环境同步**：Harbor 为所有勾选的目标子仓分别切出独立分支与 `.harbor/worktrees/issue-<N>/<subRepo>` 隔离工作树，自动复制主子仓下的 `.env` / `.env.local` 等本地环境配置，并在完结后按 `worktreeRetentionHours`（默认保留 24 小时，设为 `0` 则合入后立即清理）自动回收磁盘空间；若多个并行单据同时修改了同一子仓的同一文件，工作台顶部还会实时弹出 **Conflict Guard 跨单冲突预警**。
+2. **挂载主仓 SOP 与防坑记忆编码**：启动指定的编码 Agent（例如 `Codex`），自动注入本次管理员批示、挂载的 SOP 清单以及匹配这些子仓的历史防坑规则，并通过路径级写入沙箱确保 Agent 仅能修改本次隔离 Worktree 内的代码。
 3. **套餐限流自动容灾接力（Quota Failover）**：若主力编码 Agent 中途遭遇订阅额度耗尽或 `429 Rate Limit`，Harbor 自动捕获限流信号并无缝切换至你配置的备用 Agent（例如 `Antigravity`）在原 Worktree 接力完成剩余工作。
-4. **强制异构 Agent 交叉复核**：各子仓提交 PR 并按 `dependsOn` 组装为**跨仓关联 PR 事务组**后，Harbor 强制调度**另一个不同的 Agent**（例如由 `Antigravity` 或 `CodeBuddy` 审查 `Codex` 写的代码）独立检视全部 PR Diff 与测试结果：
+4. **多语言测试识别与真实异构 Agent 交叉复核**：各子仓提交 PR（未手动 Commit 的改动会自动兜底提交，全面兼容 `gh` / `glab` 及 GitHub PAT / GitLab / Gitea 纯 REST API）并按 `dependsOn` 组装为**跨仓关联 PR 事务组**后，Harbor 自动识别执行 `pnpm` / `bun` / `yarn` / `npm` / `cargo test` / `go test` / `pytest` 测试套件，经过 Token 感知 Diff 压缩（剔除锁文件与构建产物噪音）后调度**另一个不同的 Agent** 独立审查全部变更，同时在任务卡内提供 **面板内联跨子仓 Diff 预览抽屉**：
    - 若发现 `blocker` 级缺陷且未超过最大自动重修轮次（默认 2 轮），自动携带审查意见打回给编码 Agent 修复；
    - 若连续打回超限，自动升级为人工仲裁卡点，杜绝两个 AI 死循环互搏烧干套餐额度；
    - 复核通过后，自动给出建议的 SemVer 发版级别（`none` / `patch` / `minor` / `major`）并进入终审合入卡点。

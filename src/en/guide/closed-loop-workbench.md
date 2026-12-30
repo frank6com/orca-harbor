@@ -30,9 +30,9 @@ During triage, Harbor uses Orca's synchronous `agent.tool.before` and `terminal.
 
 When approved from the Orca sidebar (or remotely via a mobile IM card):
 
-1. **Isolated Sub-Repo Git Worktrees**: Harbor checks out isolated branches under `.harbor/worktrees/issue-<N>/<subRepo>` so background agents never disturb your active working tree.
+1. **Isolated Sub-Repo Git Worktrees & Env Provisioning**: Harbor checks out isolated branches under `.harbor/worktrees/issue-<N>/<subRepo>`, automatically copies git-ignored `.env*` files for immediate test readiness, warns via **Parallel Worktree Conflict Guard** if two active runs touch the same file, and prunes completed worktrees automatically per `worktreeRetentionHours` (default 24h; `0` = immediate).
 2. **Automatic Rate-Limit Failover**: If the primary coding agent hits a subscription quota cap or `429 Rate Limit`, Harbor automatically hands off remaining work in the same worktree to your configured fallback agent.
-3. **Heterogeneous Cross-Agent PR Review**: After opening linked sub-repo PRs, Harbor dispatches a **distinct reviewer agent** (e.g., `Antigravity` auditing `Codex`'s PRs) with a bounded rework loop guard (default max 2 rounds) before escalating or advancing to final merge.
+3. **Polyglot Test Runner, Cross-Agent Review & Inline Diff Drawer**: After auto-committing any remaining worktree edits and opening linked PRs (via `gh`/`glab` or GitHub/GitLab/Gitea REST APIs), Harbor auto-detects `pnpm`/`bun`/`yarn`/`npm`/`cargo`/`go`/`pytest`, prunes noisy lockfiles from unified diffs, dispatches a **distinct reviewer agent** with bounded rework guards, and exposes an **Inline Multi-Repo Diff Preview** drawer right inside the card.
 
 ---
 
