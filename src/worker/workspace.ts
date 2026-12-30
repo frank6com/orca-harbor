@@ -53,6 +53,8 @@ export function loadWorkspaceManifest(rootPath: string): HarborWorkspaceManifest
       projectName: raw.projectName || path.basename(rootPath),
       orchestratorRepoSlug: raw.orchestratorRepoSlug,
       orchestratorProvider: raw.orchestratorProvider ?? 'github',
+      ...(Array.isArray(raw.linkedSopFiles) ? { linkedSopFiles: raw.linkedSopFiles } : {}),
+      ...(Array.isArray(raw.linkedSkillDirs) ? { linkedSkillDirs: raw.linkedSkillDirs } : {}),
       issueSource: raw.issueSource ?? {
         id: 'default-issues',
         provider: 'github',
@@ -301,11 +303,15 @@ Always inspect \`.harbor/workspace.yaml\` for sub-repo dependency order (\`depen
 }
 
 function ensureGitignoreForSubRepos(rootPath: string, subRepos: SubRepoConfig[]): void {
-  if (subRepos.length === 0) return
   const gitignorePath = path.join(rootPath, '.gitignore')
   const existing = existsSync(gitignorePath) ? readFileSync(gitignorePath, 'utf8') : ''
   const lines = new Set(existing.split(/\r?\n/).map((l) => l.trim()))
   const additions: string[] = []
+  for (const runtimeEntry of ['.harbor/worktrees/', '.harbor/runs/']) {
+    if (!lines.has(runtimeEntry) && !lines.has(runtimeEntry.replace(/\/$/, ''))) {
+      additions.push(runtimeEntry)
+    }
+  }
   for (const sub of subRepos) {
     const entry = `${sub.relativePath.replace(/\/+$/, '')}/`
     if (!lines.has(entry) && !lines.has(sub.relativePath)) {

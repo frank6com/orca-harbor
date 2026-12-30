@@ -6,6 +6,13 @@ All notable changes to **Harbor (`frank6com.harbor`)** are documented in this fi
 
 
 
+## [0.7.0] - 2026-12-30
+
+### Added
+- Headless read-only CLI triage & cross-review runner (`cli-runner.ts`) with `pr-agent`-inspired token-aware unified diff compression and polyglot test runner auto-detection (`pnpm`, `bun`, `yarn`, `npm`, `cargo`, `go test`, `pytest`).
+- Complete REST API PR/MR creation, lookup, label management, and issue closure across GitHub PAT, GitLab, and Gitea, plus automatic staging/committing of uncommitted agent worktree changes before pushing.
+- Preserved `linkedSopFiles` & `linkedSkillDirs` across `workspace.yaml` loads and auto-ignored `.harbor/worktrees/` and `.harbor/runs/`.
+
 ## [0.6.0] - 2026-12-29
 
 ### Added

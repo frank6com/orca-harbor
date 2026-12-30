@@ -569,6 +569,39 @@ export class UnifiedIssueTrackerAdapter implements IssueTrackerAdapter {
       )
       if (res.code === 0) return true
     }
+    if (source.provider === 'github' && token) {
+      const apiBase = source.baseUrl
+        ? `${source.baseUrl.replace(/\/+$/, '')}/api/v3`
+        : 'https://api.github.com'
+      const resp = await fetch(
+        `${apiBase}/repos/${source.repoOrProject}/issues/${String(issueNumber)}/labels`,
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/vnd.github+json',
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          },
+          body: JSON.stringify({ labels })
+        }
+      )
+      return resp.ok
+    }
+    if (source.provider === 'gitlab' && token) {
+      const base = (source.baseUrl || 'https://gitlab.com').replace(/\/+$/, '')
+      const resp = await fetch(
+        `${base}/api/v4/projects/${encodeURIComponent(source.repoOrProject)}/issues/${String(issueNumber)}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            'PRIVATE-TOKEN': token
+          },
+          body: JSON.stringify({ add_labels: labels.join(',') })
+        }
+      )
+      return resp.ok
+    }
     return false
   }
 
@@ -607,11 +640,56 @@ export class UnifiedIssueTrackerAdapter implements IssueTrackerAdapter {
       )
       return resp.ok
     }
+    if (source.provider === 'gitlab') {
+      const base = (source.baseUrl || 'https://gitlab.com').replace(/\/+$/, '')
+      const resp = await fetch(
+        `${base}/api/v4/projects/${encodeURIComponent(source.repoOrProject)}/issues/${String(issueNumber)}`,
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { 'PRIVATE-TOKEN': token } : {})
+          },
+          body: JSON.stringify({ state_event: 'close' })
+        }
+      )
+      return resp.ok
+    }
+    if (source.provider === 'gitea') {
+      const base = (source.baseUrl || 'https://gitea.com').replace(/\/+$/, '')
+      const resp = await fetch(
+        `${base}/api/v1/repos/${source.repoOrProject}/issues/${String(issueNumber)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { Authorization: `token ${token}` } : {})
+          },
+          body: JSON.stringify({ state: 'closed' })
+        }
+      )
+      return resp.ok
+    }
     return false
   }
 }
 
 export class UnifiedCodeHostAdapter {
+  /** Auto-stages and commits any uncommitted agent changes inside an isolated worktree before pushing. */
+  async ensureWorktreeCommitted(worktreeDir: string, commitMessage: string): Promise<void> {
+    const statusRes = await execCommand('git', ['status', '--porcelain'], {
+      cwd: worktreeDir,
+      timeoutMs: 5_000
+    })
+    if (statusRes.code === 0 && statusRes.stdout.trim()) {
+      await execCommand('git', ['add', '-A'], { cwd: worktreeDir, timeoutMs: 8_000 })
+      await execCommand('git', ['commit', '-m', commitMessage], {
+        cwd: worktreeDir,
+        timeoutMs: 10_000
+      })
+    }
+  }
+
   async createOrFindPullRequest(
     sub: SubRepoConfig,
     worktreeDir: string,
@@ -620,14 +698,18 @@ export class UnifiedCodeHostAdapter {
     body: string,
     token?: string | null
   ): Promise<LinkedPrItem | null> {
+    const baseBranch = sub.defaultBranch || 'main'
+    await this.ensureWorktreeCommitted(worktreeDir, title)
+
     // Push branch first
-    await execCommand('git', ['push', '-u', 'origin', branch], {
+    const pushRes = await execCommand('git', ['push', '-u', 'origin', branch], {
       cwd: worktreeDir,
       timeoutMs: 30_000
     })
 
+    // 1. GitHub via local `gh` CLI when no explicit PAT override is set
     if (sub.provider === 'github' && !token && !sub.baseUrl) {
-      const createRes = await execCommand(
+      await execCommand(
         'gh',
         [
           'pr',
@@ -637,7 +719,7 @@ export class UnifiedCodeHostAdapter {
           '--head',
           branch,
           '--base',
-          sub.defaultBranch || 'main',
+          baseBranch,
           '--title',
           title,
           '--body',
@@ -675,7 +757,7 @@ export class UnifiedCodeHostAdapter {
           prNumber: pr.number,
           title: pr.title || title,
           branch,
-          baseBranch: sub.defaultBranch || 'main',
+          baseBranch,
           url: pr.url,
           worktreePath: worktreeDir,
           ciStatus: summarizeGithubChecks(pr.statusCheckRollup),
@@ -683,8 +765,184 @@ export class UnifiedCodeHostAdapter {
           state: pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : 'open'
         }
       }
-      if (createRes.code !== 0) return null
     }
+
+    // 2. GitHub via REST API (PAT or GitHub Enterprise baseUrl)
+    if (sub.provider === 'github' && token && pushRes.code === 0) {
+      const apiBase = sub.baseUrl
+        ? `${sub.baseUrl.replace(/\/+$/, '')}/api/v3`
+        : 'https://api.github.com'
+      const owner = sub.remoteSlug.split('/')[0] ?? ''
+      const headers = {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'Orca-Harbor-Plugin'
+      }
+      let prObj: Record<string, unknown> | null = null
+      const createResp = await fetch(`${apiBase}/repos/${sub.remoteSlug}/pulls`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ title, head: branch, base: baseBranch, body })
+      })
+      if (createResp.ok) {
+        prObj = (await createResp.json()) as Record<string, unknown>
+      } else {
+        const listResp = await fetch(
+          `${apiBase}/repos/${sub.remoteSlug}/pulls?state=open&head=${encodeURIComponent(
+            `${owner}:${branch}`
+          )}`,
+          { headers }
+        )
+        if (listResp.ok) {
+          const arr = (await listResp.json()) as Array<Record<string, unknown>>
+          prObj = arr[0] ?? null
+        }
+      }
+      if (prObj && typeof prObj.number === 'number') {
+        return {
+          subRepoId: sub.id,
+          subRepoName: sub.name,
+          provider: 'github',
+          remoteSlug: sub.remoteSlug,
+          prNumber: prObj.number,
+          title: String(prObj.title ?? title),
+          branch,
+          baseBranch,
+          url: String(prObj.html_url ?? ''),
+          worktreePath: worktreeDir,
+          ciStatus: 'unknown',
+          mergeable: prObj.mergeable !== false,
+          state: prObj.merged_at ? 'merged' : prObj.state === 'closed' ? 'closed' : 'open'
+        }
+      }
+    }
+
+    // 3. GitLab via REST API or `glab` CLI
+    if (sub.provider === 'gitlab' && pushRes.code === 0) {
+      if (token) {
+        const base = (sub.baseUrl || 'https://gitlab.com').replace(/\/+$/, '')
+        const encoded = encodeURIComponent(sub.remoteSlug)
+        const headers = { 'Content-Type': 'application/json', 'PRIVATE-TOKEN': token }
+        let mr: Record<string, unknown> | null = null
+        const createResp = await fetch(`${base}/api/v4/projects/${encoded}/merge_requests`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            source_branch: branch,
+            target_branch: baseBranch,
+            title,
+            description: body
+          })
+        })
+        if (createResp.ok) {
+          mr = (await createResp.json()) as Record<string, unknown>
+        } else {
+          const listResp = await fetch(
+            `${base}/api/v4/projects/${encoded}/merge_requests?state=opened&source_branch=${encodeURIComponent(
+              branch
+            )}`,
+            { headers }
+          )
+          if (listResp.ok) {
+            const arr = (await listResp.json()) as Array<Record<string, unknown>>
+            mr = arr[0] ?? null
+          }
+        }
+        if (mr && typeof mr.iid === 'number') {
+          return {
+            subRepoId: sub.id,
+            subRepoName: sub.name,
+            provider: 'gitlab',
+            remoteSlug: sub.remoteSlug,
+            prNumber: mr.iid,
+            title: String(mr.title ?? title),
+            branch,
+            baseBranch,
+            url: String(mr.web_url ?? ''),
+            worktreePath: worktreeDir,
+            ciStatus: 'unknown',
+            mergeable: mr.has_conflicts !== true,
+            state: mr.state === 'merged' ? 'merged' : mr.state === 'closed' ? 'closed' : 'open'
+          }
+        }
+      } else {
+        const glabRes = await execCommand(
+          'glab',
+          [
+            'mr',
+            'create',
+            '--repo',
+            sub.remoteSlug,
+            '--source-branch',
+            branch,
+            '--target-branch',
+            baseBranch,
+            '--title',
+            title,
+            '--description',
+            body,
+            '--yes'
+          ],
+          { cwd: worktreeDir, timeoutMs: 20_000 }
+        )
+        if (glabRes.code === 0) {
+          const url = glabRes.stdout.trim().split('\n').pop() ?? ''
+          const iidMatch = url.match(/merge_requests\/(\d+)/)
+          return {
+            subRepoId: sub.id,
+            subRepoName: sub.name,
+            provider: 'gitlab',
+            remoteSlug: sub.remoteSlug,
+            prNumber: iidMatch ? Number(iidMatch[1]) : 1,
+            title,
+            branch,
+            baseBranch,
+            url,
+            worktreePath: worktreeDir,
+            ciStatus: 'unknown',
+            mergeable: true,
+            state: 'open'
+          }
+        }
+      }
+    }
+
+    // 4. Gitea via REST API
+    if (sub.provider === 'gitea' && token && pushRes.code === 0) {
+      const base = (sub.baseUrl || 'https://gitea.com').replace(/\/+$/, '')
+      const headers = {
+        Accept: 'application/json',
+        Authorization: `token ${token}`,
+        'Content-Type': 'application/json'
+      }
+      const createResp = await fetch(`${base}/api/v1/repos/${sub.remoteSlug}/pulls`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ title, head: branch, base: baseBranch, body })
+      })
+      if (createResp.ok) {
+        const pr = (await createResp.json()) as Record<string, unknown>
+        if (typeof pr.number === 'number') {
+          return {
+            subRepoId: sub.id,
+            subRepoName: sub.name,
+            provider: 'gitea',
+            remoteSlug: sub.remoteSlug,
+            prNumber: pr.number,
+            title: String(pr.title ?? title),
+            branch,
+            baseBranch,
+            url: String(pr.html_url ?? ''),
+            worktreePath: worktreeDir,
+            ciStatus: 'unknown',
+            mergeable: pr.mergeable !== false,
+            state: pr.merged ? 'merged' : pr.state === 'closed' ? 'closed' : 'open'
+          }
+        }
+      }
+    }
+
     return null
   }
 
@@ -758,12 +1016,42 @@ export class UnifiedCodeHostAdapter {
       return { ok: false, error: `HTTP ${resp.status}` }
     }
     if (item.provider === 'gitlab') {
+      if (token) {
+        const resp = await fetch(
+          `https://gitlab.com/api/v4/projects/${encodeURIComponent(
+            item.remoteSlug
+          )}/merge_requests/${item.prNumber}/merge`,
+          {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              'PRIVATE-TOKEN': token
+            },
+            body: JSON.stringify({ squash: strategy === 'squash' })
+          }
+        )
+        return resp.ok ? { ok: true } : { ok: false, error: `HTTP ${resp.status}` }
+      }
       const res = await execCommand(
         'glab',
         ['mr', 'merge', String(item.prNumber), '--repo', item.remoteSlug, '--yes'],
         { timeoutMs: 25_000 }
       )
       return res.code === 0 ? { ok: true } : { ok: false, error: res.stderr.trim() }
+    }
+    if (item.provider === 'gitea' && token) {
+      const resp = await fetch(
+        `https://gitea.com/api/v1/repos/${item.remoteSlug}/pulls/${item.prNumber}/merge`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `token ${token}`
+          },
+          body: JSON.stringify({ Do: strategy })
+        }
+      )
+      return resp.ok ? { ok: true } : { ok: false, error: `HTTP ${resp.status}` }
     }
     return { ok: false, error: `Unsupported automatic merge for ${item.provider}` }
   }
