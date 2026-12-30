@@ -6,6 +6,13 @@ All notable changes to **Harbor (`frank6com.harbor`)** are documented in this fi
 
 
 
+## [0.9.0] - 2026-12-30
+
+### Added
+- Zero-dependency Feishu/Lark WebSocket binary Protobuf `pbbp2.Frame` codec (`feishu-frame.ts`) delivering `<10ms` binary ACK frames with mobile card toast confirmations and automatic Ping/Pong handling.
+- Jittered exponential backoff auto-reconnect (`1s -> 30s`) across Feishu WebSocket, DingTalk Stream, and Slack Socket Mode bridges.
+- Multi-line YAML block scalar (`|`, `|-`, `>`, `>-`) parsing support in `yaml-lite.ts`.
+
 ## [0.8.0] - 2026-12-30
 
 ### Added

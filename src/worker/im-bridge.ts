@@ -9,6 +9,13 @@
 
 import type { SecretsApi } from 'orca/host'
 import type { ImBridgeStatus, ImPlatform, OrcaAgentKind, PendingHumanGate } from '../shared/types'
+import {
+  buildFeishuAckFrame,
+  buildFeishuPongFrame,
+  decodeFeishuFrame,
+  decodeFeishuPayloadText,
+  getFeishuHeader
+} from './feishu-frame'
 
 export interface MobileGateDecision {
   gateId: string
@@ -33,6 +40,8 @@ export class HarborImBridgeManager {
   private slackSocket: WebSocket | null = null
   private dingtalkSocket: WebSocket | null = null
   private feishuSocket: WebSocket | null = null
+  private readonly reconnectTimers = new Map<ImPlatform, ReturnType<typeof setTimeout>>()
+  private readonly reconnectAttempts = new Map<ImPlatform, number>()
   private active = false
 
   private readonly statuses = new Map<ImPlatform, ImBridgeStatus>([
@@ -158,6 +167,11 @@ export class HarborImBridgeManager {
 
   stopAll(): void {
     this.active = false
+    for (const timer of this.reconnectTimers.values()) {
+      clearTimeout(timer)
+    }
+    this.reconnectTimers.clear()
+    this.reconnectAttempts.clear()
     if (this.telegramAbort) {
       this.telegramAbort.abort()
       this.telegramAbort = null
@@ -177,6 +191,21 @@ export class HarborImBridgeManager {
     for (const platform of this.statuses.keys()) {
       this.updateStatus(platform, { enabled: false, connected: false })
     }
+  }
+
+  private scheduleReconnect(platform: ImPlatform, reconnectFn: () => Promise<void>): void {
+    if (!this.active) return
+    const prevTimer = this.reconnectTimers.get(platform)
+    if (prevTimer) clearTimeout(prevTimer)
+    const attempt = (this.reconnectAttempts.get(platform) ?? 0) + 1
+    this.reconnectAttempts.set(platform, attempt)
+    const baseDelay = Math.min(30_000, 1_000 * 2 ** Math.min(attempt - 1, 5))
+    const jitter = Math.floor(Math.random() * 400)
+    const timer = setTimeout(() => {
+      this.reconnectTimers.delete(platform)
+      if (this.active) void reconnectFn()
+    }, baseDelay + jitter)
+    this.reconnectTimers.set(platform, timer)
   }
 
   private updateStatus(platform: ImPlatform, patch: Partial<ImBridgeStatus>): void {
@@ -250,7 +279,7 @@ export class HarborImBridgeManager {
       issueUrl: 'https://github.com/frank6com/orca-harbor',
       gateType: 'triage_approval',
       createdAt: Date.now(),
-      suggestedRepos: ['MoonServ', 'MoonApp'],
+      suggestedRepos: ['shared-protocol', 'cloud-gateway'],
       suggestedAgent: 'codex'
     }
     try {
@@ -487,16 +516,22 @@ export class HarborImBridgeManager {
       const ws = new WebSocket(data.url)
       this.slackSocket = ws
       ws.addEventListener('open', () => {
+        this.reconnectAttempts.set('slack', 0)
         this.updateStatus('slack', { connected: true, lastEventAt: Date.now(), error: undefined })
       })
       ws.addEventListener('message', (ev) => {
         try {
           const msg = JSON.parse(String(ev.data)) as {
             envelope_id?: string
+            type?: string
             payload?: {
               user?: { username?: string }
               actions?: Array<{ value?: string }>
             }
+          }
+          if (msg.type === 'disconnect') {
+            ws.close()
+            return
           }
           if (msg.envelope_id) {
             ws.send(JSON.stringify({ envelope_id: msg.envelope_id }))
@@ -510,9 +545,13 @@ export class HarborImBridgeManager {
           // ignore
         }
       })
-      ws.addEventListener('close', () => this.updateStatus('slack', { connected: false }))
+      ws.addEventListener('close', () => {
+        this.updateStatus('slack', { connected: false })
+        this.scheduleReconnect('slack', () => this.connectSlackSocketMode(appToken))
+      })
     } catch (err) {
       this.updateStatus('slack', { connected: false, error: String(err) })
+      this.scheduleReconnect('slack', () => this.connectSlackSocketMode(appToken))
     }
   }
 
@@ -590,11 +629,48 @@ export class HarborImBridgeManager {
         return
       }
       const ws = new WebSocket(wsUrl)
+      ws.binaryType = 'arraybuffer'
       this.feishuSocket = ws
       ws.addEventListener('open', () => {
+        this.reconnectAttempts.set('feishu', 0)
         this.updateStatus('feishu', { connected: true, lastEventAt: Date.now(), error: undefined })
       })
       ws.addEventListener('message', (ev) => {
+        // Support both official Feishu binary Protobuf `pbbp2.Frame` packets AND plain text test frames
+        if (ev.data instanceof ArrayBuffer || ArrayBuffer.isView(ev.data)) {
+          const bytes =
+            ev.data instanceof ArrayBuffer
+              ? new Uint8Array(ev.data)
+              : new Uint8Array(ev.data.buffer, ev.data.byteOffset, ev.data.byteLength)
+          const frame = decodeFeishuFrame(bytes)
+          if (!frame) return
+          const msgType = getFeishuHeader(frame, 'type')
+          if (frame.method === 0) {
+            if (msgType === 'ping') {
+              try {
+                ws.send(buildFeishuPongFrame(frame))
+              } catch {
+                // ignore
+              }
+            }
+            return
+          }
+          const payloadText = decodeFeishuPayloadText(frame)
+          // Immediately ACK within Feishu's 3-second SLA before running async agent orchestration!
+          try {
+            ws.send(buildFeishuAckFrame(frame))
+          } catch {
+            // ignore
+          }
+          this.updateStatus('feishu', { lastEventAt: Date.now() })
+          const match = payloadText.match(/harbor:(?:approve|reject|request_info):[a-zA-Z0-9_:-]+/)
+          if (match) {
+            const parsed = parseActionToken(match[0], 'feishu-mobile')
+            if (parsed) void this.onDecision(parsed)
+          }
+          return
+        }
+
         const raw = typeof ev.data === 'string' ? ev.data : ''
         const match = raw.match(/harbor:(?:approve|reject|request_info):[a-zA-Z0-9_:-]+/)
         if (match) {
@@ -602,9 +678,13 @@ export class HarborImBridgeManager {
           if (parsed) void this.onDecision(parsed)
         }
       })
-      ws.addEventListener('close', () => this.updateStatus('feishu', { connected: false }))
+      ws.addEventListener('close', () => {
+        this.updateStatus('feishu', { connected: false })
+        this.scheduleReconnect('feishu', () => this.connectFeishuWs(appId, appSecret))
+      })
     } catch (err) {
       this.updateStatus('feishu', { connected: false, error: String(err) })
+      this.scheduleReconnect('feishu', () => this.connectFeishuWs(appId, appSecret))
     }
   }
 
@@ -627,13 +707,19 @@ export class HarborImBridgeManager {
       const ws = new WebSocket(`${data.endpoint}?ticket=${encodeURIComponent(data.ticket)}`)
       this.dingtalkSocket = ws
       ws.addEventListener('open', () => {
+        this.reconnectAttempts.set('dingtalk', 0)
         this.updateStatus('dingtalk', { connected: true, lastEventAt: Date.now(), error: undefined })
       })
       ws.addEventListener('message', (ev) => {
         try {
           const pkt = JSON.parse(String(ev.data)) as {
-            headers?: { messageId?: string }
+            type?: string
+            headers?: { messageId?: string; topic?: string }
             data?: string
+          }
+          if (pkt.type === 'SYSTEM' && pkt.headers?.topic === 'disconnect') {
+            ws.close()
+            return
           }
           if (pkt.headers?.messageId) {
             ws.send(
@@ -645,6 +731,7 @@ export class HarborImBridgeManager {
               })
             )
           }
+          this.updateStatus('dingtalk', { lastEventAt: Date.now() })
           const match = (pkt.data ?? '').match(
             /harbor:(?:approve|reject|request_info):[a-zA-Z0-9_:-]+/
           )
@@ -656,9 +743,13 @@ export class HarborImBridgeManager {
           // ignore
         }
       })
-      ws.addEventListener('close', () => this.updateStatus('dingtalk', { connected: false }))
+      ws.addEventListener('close', () => {
+        this.updateStatus('dingtalk', { connected: false })
+        this.scheduleReconnect('dingtalk', () => this.connectDingTalkStream(clientId, clientSecret))
+      })
     } catch (err) {
       this.updateStatus('dingtalk', { connected: false, error: String(err) })
+      this.scheduleReconnect('dingtalk', () => this.connectDingTalkStream(clientId, clientSecret))
     }
   }
 }

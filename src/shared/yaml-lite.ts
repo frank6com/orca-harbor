@@ -102,13 +102,86 @@ function stripComment(line: string): string {
 }
 
 function tokenize(source: string): LineToken[] {
+  const rawLines = source.replace(/\r\n/g, '\n').split('\n')
   const tokens: LineToken[] = []
-  for (const rawLine of source.replace(/\r\n/g, '\n').split('\n')) {
+  let idx = 0
+
+  while (idx < rawLines.length) {
+    const rawLine = rawLines[idx]
     const cleaned = stripComment(rawLine)
-    if (cleaned.trim() === '') continue
+    if (cleaned.trim() === '') {
+      idx++
+      continue
+    }
     const indent = cleaned.match(/^ */)?.[0].length ?? 0
-    tokens.push({ indent, text: cleaned.slice(indent) })
+    const text = cleaned.slice(indent)
+
+    // Support YAML literal (`|`, `|-`, `|+`) and folded (`>`, `>-`, `>+`) multi-line block scalars
+    const blockMatch = text.match(/^([^:]+):\s*([|>])([-+]?)\s*$/)
+    if (blockMatch) {
+      const keyPart = blockMatch[1].trim()
+      const style = blockMatch[2]
+      const chomp = blockMatch[3]
+      idx++
+      const blockRawLines: string[] = []
+      let blockIndent: number | null = null
+
+      while (idx < rawLines.length) {
+        const nextRaw = rawLines[idx]
+        if (nextRaw.trim() === '') {
+          blockRawLines.push('')
+          idx++
+          continue
+        }
+        const nextIndent = nextRaw.match(/^ */)?.[0].length ?? 0
+        if (nextIndent <= indent) break
+        if (blockIndent === null) blockIndent = nextIndent
+        blockRawLines.push(nextRaw.slice(Math.min(nextIndent, blockIndent)))
+        idx++
+      }
+
+      while (
+        chomp !== '+' &&
+        blockRawLines.length > 0 &&
+        blockRawLines[blockRawLines.length - 1] === ''
+      ) {
+        blockRawLines.pop()
+      }
+
+      let joined = ''
+      if (style === '|') {
+        joined = blockRawLines.join('\n')
+      } else {
+        const paragraphs: string[] = []
+        let curPara: string[] = []
+        for (const bl of blockRawLines) {
+          if (bl === '') {
+            if (curPara.length > 0) {
+              paragraphs.push(curPara.join(' '))
+              curPara = []
+            }
+            paragraphs.push('')
+          } else {
+            curPara.push(bl)
+          }
+        }
+        if (curPara.length > 0) paragraphs.push(curPara.join(' '))
+        joined = paragraphs.join('\n').replace(/\n{2,}/g, '\n\n')
+      }
+      if (chomp === '' && joined.length > 0) joined += '\n'
+      if (chomp === '-') joined = joined.replace(/\n+$/, '')
+
+      tokens.push({
+        indent,
+        text: `${keyPart}: ${JSON.stringify(joined)}`
+      })
+      continue
+    }
+
+    tokens.push({ indent, text })
+    idx++
   }
+
   return tokens
 }
 
