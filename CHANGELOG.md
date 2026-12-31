@@ -1,10 +1,14 @@
 # Changelog
 
-
-
 All notable changes to **Harbor (`frank6com.harbor`)** are documented in this file.
 
+## [0.11.0] - 2026-12-31
 
+### Added & Improved
+- **Harbor Flow Parallel View Architecture (`editor/main.ts`)**: Replaced misleading `1. / 2.` step numbering on the view switcher with crisp vector-icon **List View · Steps (`列表视图 · 步骤编排`)** and **Graph View · DAG (`画布视图 · 分支连线`)** parallel tabs; grouped paired `condition_router` nodes atomically with Triage and Cross-Review steps in List View so routers cannot be accidentally moved out of order, and embedded intuitive auto-routing / max-repair-round switches directly inside those step cards.
+- **Role/SOP Live Preview, Editor Jump & Per-Stage Custom Prompts**: Added inline Role/SOP markdown previews, one-click **`Edit File ↗`** buttons (`harbor.openWorkspaceFile`), per-stage supplemental prompt instructions (`customPrompt`), and simplified Role Slot binding (moving single-machine CLI pinning into a collapsed advanced override).
+- **Direct Runtime Preferences, Sub-Repo Topology Editor & Editable Public Replies (`src/panel/main.ts`)**: Added an in-panel **Polling, Locks & Worktree Lifecycle** configuration card (`harbor.updateEnginePrefs`), inline sub-repository `dependsOn` & `releaseWorkflows` editor (`harbor.updateSubRepoConfig`), editable sanitized public reply drafts at Plan Approval gates, and transparent `Live CLI` vs. `Local Analyzer` execution provenance badges.
+- **Orca Community Catalog Readiness (`orca-plugin.json`)**: Added explicit `"publisher": "frank6com"` field required by `orca.dev/plugins/add`.
 
 ## [0.10.0] - 2026-12-30
 

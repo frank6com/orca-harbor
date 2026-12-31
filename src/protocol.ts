@@ -1,6 +1,7 @@
 // Typed Panel/Editor <-> Trusted Worker RPC Contract for Harbor (frank6com.harbor).
 import type {
   HarborDashboardState,
+  HarborEnginePrefs,
   ImPlatform,
   IssueProviderKind,
   LocalRoleProfileMapping,
@@ -18,6 +19,8 @@ export interface ResolveGateInput {
   overrideSubRepos?: string[]
   overrideAgent?: OrcaAgentKind
   overrideModel?: string
+  publicReplyDraft?: string
+  postPublicReplyNow?: boolean
   releaseLevel?: ReleaseLevel
   postMergeActions?: string[]
 }
@@ -83,6 +86,23 @@ declare module 'orca' {
     'harbor.initSubRepos': { output: HarborDashboardState }
     'harbor.syncNow': { output: HarborDashboardState }
     'harbor.openPipelineCanvas': { output: { opened: boolean; path: string | null } }
+    'harbor.openWorkspaceFile': {
+      input: { relativePath: string }
+      output: { opened: boolean; path: string | null }
+    }
+    'harbor.updateEnginePrefs': {
+      input: Partial<HarborEnginePrefs>
+      output: HarborDashboardState
+    }
+    'harbor.updateSubRepoConfig': {
+      input: {
+        subRepoId: string
+        dependsOn: string[]
+        releaseWorkflows: string[]
+        roleDescription?: string
+      }
+      output: HarborDashboardState
+    }
     'harbor.applyPipelinePreset': {
       input: { presetId: 'dual_gate' | 'fast_single_gate' | 'lean_direct' }
       output: HarborDashboardState

@@ -564,7 +564,9 @@ export async function collectWorkspaceTelemetry(
       dirtyFilesCount: gitInfo.dirtyFilesCount,
       openIssueCount: 0,
       openPrCount: 0,
-      ciStatus: 'unknown'
+      ciStatus: 'unknown',
+      dependsOn: sub.dependsOn ?? [],
+      releaseWorkflows: sub.releaseWorkflows ?? []
     })
   }
 

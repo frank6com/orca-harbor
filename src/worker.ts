@@ -144,6 +144,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     return engine.openPipelineCanvas()
   })
 
+  orca.panels.handle('harbor.openWorkspaceFile', async ({ relativePath }) => {
+    await ready
+    return engine.openWorkspaceFile(relativePath)
+  })
+
+  orca.panels.handle('harbor.updateEnginePrefs', async (patch) => {
+    await ready
+    return engine.updateEnginePrefs(patch)
+  })
+
+  orca.panels.handle('harbor.updateSubRepoConfig', async (input) => {
+    await ready
+    return engine.updateSubRepoConfig(input)
+  })
+
   orca.panels.handle('harbor.applyPipelinePreset', async ({ presetId }) => {
     await ready
     return engine.applyPipelinePreset(presetId)

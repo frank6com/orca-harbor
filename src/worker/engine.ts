@@ -1,7 +1,16 @@
 // Dynamic DAG Workflow Engine, Heterogeneous Agent Dispatcher, Quota Failover,
 // and Topological Multi-Repo Linked PR Group Atomic Merger.
 
-import { existsSync, type FSWatcher, mkdirSync, readdirSync, readFileSync, watch, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  type FSWatcher,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  watch,
+  writeFileSync
+} from 'node:fs'
 import path from 'node:path'
 import type { JsonValue, OrcaWorkerApi, PluginEvents } from 'orca/worker'
 import type {
@@ -19,6 +28,7 @@ import type {
   ExternalIssue,
   FunnelMetrics,
   HarborDashboardState,
+  HarborEnginePrefs,
   HarborPipelineSpec,
   HarborWorkspaceManifest,
   HostAuthAndAgentsStatus,
@@ -534,6 +544,7 @@ export class HarborOrchestrationEngine {
 
     const roleFiles: string[] = []
     const sopFiles: string[] = []
+    const filePreviews: Record<string, string> = {}
     if (this.rootPath) {
       const hp = getHarborPaths(this.rootPath)
       if (existsSync(hp.rolesDir)) {
@@ -546,6 +557,16 @@ export class HarborOrchestrationEngine {
         if (existsSync(abs)) {
           for (const f of readdirSync(abs).sort()) {
             if (f.endsWith('.md')) sopFiles.push(`${sopRelDir}/${f}`)
+          }
+        }
+      }
+      for (const rel of [...roleFiles, ...sopFiles]) {
+        const abs = path.join(this.rootPath, rel)
+        if (existsSync(abs)) {
+          try {
+            filePreviews[rel] = readFileSync(abs, 'utf8').trim().slice(0, 420)
+          } catch {
+            // ignore unreadable preview
           }
         }
       }
@@ -607,6 +628,7 @@ export class HarborOrchestrationEngine {
         sopFiles.length > 0
           ? sopFiles
           : ['.harbor/sops/coding-standards.md', '.harbor/sops/review-checklist.md'],
+      filePreviews,
       agents: hostSnap.agents,
       roleSlots
     }
@@ -832,6 +854,16 @@ export class HarborOrchestrationEngine {
       this.persisted.roleMapping,
       langSetting !== 'en'
     )
+    const reviewRouter = activePipelineSpec.nodes.find(
+      (n) => n.kind === 'condition_router' && n.config.field === 'reviewVerdict'
+    )
+    const enginePrefs: HarborEnginePrefs = {
+      pollIntervalSec: Number(settings.pollIntervalSec ?? 120),
+      autoClaimLock: settings.autoClaimLock !== false,
+      lockLeaseMinutes: Number(settings.lockLeaseMinutes ?? 120),
+      maxReviewRounds: Number(reviewRouter?.config.maxLoopCount ?? settings.maxReviewRounds ?? 2),
+      worktreeRetentionHours: Number(settings.worktreeRetentionHours ?? 24)
+    }
 
     let discovery: OnboardingDiscoveryView | null = null
     if (!initialized && this.rootPath && existsSync(this.rootPath)) {
@@ -875,6 +907,7 @@ export class HarborOrchestrationEngine {
         activePresetId,
         pipelineCapabilitiesZh,
         pipelineCapabilitiesEn,
+        enginePrefs,
         hostEnv,
         issueSource: manifest?.issueSource ?? null,
         issueSync: this.persisted.issueSync,
@@ -969,29 +1002,144 @@ export class HarborOrchestrationEngine {
     return this.broadcastState()
   }
 
+  private sameFsPath(a: string | null | undefined, b: string | null | undefined): boolean {
+    if (!a || !b) return false
+    if (a === b) return true
+    const norm = (p: string): string => {
+      try {
+        return realpathSync(p)
+      } catch {
+        return path.resolve(p)
+      }
+    }
+    return norm(a) === norm(b)
+  }
+
   async openPipelineCanvas(): Promise<{ opened: boolean; path: string | null }> {
     if (!this.rootPath || !hasHarborWorkspace(this.rootPath)) {
       return { opened: false, path: null }
     }
-    const { pipelineYaml } = getHarborPaths(this.rootPath)
+    return this.openWorkspaceFile('.harbor/pipeline.harbor.yaml')
+  }
+
+  async openWorkspaceFile(relativePath: string): Promise<{ opened: boolean; path: string | null }> {
+    if (!this.rootPath || !relativePath.trim()) {
+      return { opened: false, path: null }
+    }
+    let rootResolved = path.resolve(this.rootPath)
+    try {
+      rootResolved = realpathSync(this.rootPath)
+    } catch {
+      // keep path.resolve fallback
+    }
+    const targetCandidate = path.resolve(rootResolved, relativePath.trim())
+    if (
+      targetCandidate !== rootResolved &&
+      !targetCandidate.startsWith(`${rootResolved}${path.sep}`)
+    ) {
+      return { opened: false, path: null }
+    }
+    if (!existsSync(targetCandidate)) {
+      return { opened: false, path: targetCandidate }
+    }
+    let targetAbs = targetCandidate
+    try {
+      targetAbs = realpathSync(targetCandidate)
+    } catch {
+      // keep candidate
+    }
+    if (
+      targetAbs !== rootResolved &&
+      !targetAbs.startsWith(`${rootResolved}${path.sep}`)
+    ) {
+      return { opened: false, path: null }
+    }
+    const cleanRel = path.relative(rootResolved, targetAbs).split(path.sep).join('/')
     try {
       const wsList = await this.orca.host.call('workspace.list')
-      const matchingWs = wsList.workspaces.find((w) => w.path === this.rootPath)
+      const matchingWs = wsList.workspaces.find((w) => this.sameFsPath(w.path, rootResolved))
       if (matchingWs) {
         await this.orca.host.call('editor.open', {
           workspaceId: matchingWs.id,
-          path: path.relative(this.rootPath, pipelineYaml)
+          path: cleanRel
         })
-        return { opened: true, path: pipelineYaml }
+        return { opened: true, path: targetAbs }
       }
     } catch {
       // fallback to Orca CLI
     }
-    const cliRes = await execCommand(this.orcaCli, ['file', 'open', pipelineYaml, '--focus'], {
-      cwd: this.rootPath,
+    const cliRes = await execCommand(this.orcaCli, ['file', 'open', targetAbs, '--focus'], {
+      cwd: rootResolved,
       timeoutMs: 8_000
     })
-    return { opened: cliRes.code === 0, path: pipelineYaml }
+    return { opened: cliRes.code === 0, path: targetAbs }
+  }
+
+  async updateEnginePrefs(patch: Partial<HarborEnginePrefs>): Promise<HarborDashboardState> {
+    if (patch.pollIntervalSec !== undefined) {
+      const sec = Math.max(0, Math.min(86400, Math.round(Number(patch.pollIntervalSec) || 0)))
+      await this.orca.settings.set('pollIntervalSec', sec).catch(() => undefined)
+      this.configurePollTimer(sec)
+    }
+    if (patch.autoClaimLock !== undefined) {
+      await this.orca.settings.set('autoClaimLock', Boolean(patch.autoClaimLock)).catch(() => undefined)
+    }
+    if (patch.lockLeaseMinutes !== undefined) {
+      const mins = Math.max(10, Math.min(1440, Math.round(Number(patch.lockLeaseMinutes) || 120)))
+      await this.orca.settings.set('lockLeaseMinutes', mins).catch(() => undefined)
+    }
+    if (patch.worktreeRetentionHours !== undefined) {
+      const hrs = Math.max(0, Math.min(720, Math.round(Number(patch.worktreeRetentionHours) || 0)))
+      await this.orca.settings.set('worktreeRetentionHours', hrs).catch(() => undefined)
+    }
+    if (patch.maxReviewRounds !== undefined) {
+      const rounds = Math.max(1, Math.min(5, Math.round(Number(patch.maxReviewRounds) || 2)))
+      await this.orca.settings.set('maxReviewRounds', rounds).catch(() => undefined)
+      if (this.rootPath && hasHarborWorkspace(this.rootPath)) {
+        const spec = loadPipelineSpec(this.rootPath)
+        let touched = false
+        for (const n of spec.nodes) {
+          if (n.kind === 'condition_router' && n.config.field === 'reviewVerdict') {
+            n.config.maxLoopCount = rounds
+            touched = true
+          }
+        }
+        if (touched) {
+          writeFileSync(getHarborPaths(this.rootPath).pipelineYaml, `${stringifyYaml(spec)}\n`, 'utf8')
+        }
+      }
+    }
+    this.pushNotice('Updated Harbor runtime & worktree lifecycle preferences')
+    return this.broadcastState()
+  }
+
+  async updateSubRepoConfig(input: {
+    subRepoId: string
+    dependsOn: string[]
+    releaseWorkflows: string[]
+    roleDescription?: string
+  }): Promise<HarborDashboardState> {
+    if (!this.rootPath || !hasHarborWorkspace(this.rootPath)) {
+      return this.buildDashboardState()
+    }
+    const manifest = loadWorkspaceManifest(this.rootPath)
+    if (!manifest) return this.buildDashboardState()
+    const target = manifest.subRepos.find((s) => s.id === input.subRepoId)
+    if (!target) return this.buildDashboardState()
+
+    const validOtherIds = new Set(
+      manifest.subRepos.filter((s) => s.id !== input.subRepoId).map((s) => s.id)
+    )
+    target.dependsOn = input.dependsOn.filter((id) => validOtherIds.has(id))
+    target.releaseWorkflows = input.releaseWorkflows.map((w) => w.trim()).filter(Boolean)
+    if (input.roleDescription !== undefined) {
+      const cleanDesc = input.roleDescription.trim()
+      if (cleanDesc) target.roleDescription = cleanDesc
+      else delete target.roleDescription
+    }
+    saveWorkspaceManifest(this.rootPath, manifest)
+    this.pushNotice(`Updated topology & workflows for sub-repo "${target.name}"`)
+    return this.broadcastState()
   }
 
   async openInOrcaBrowser(url: string): Promise<{ opened: boolean }> {
@@ -1474,6 +1622,10 @@ export class HarborOrchestrationEngine {
           3
         ).hits
 
+        const customPrompt =
+          typeof current.config.customPrompt === 'string' && current.config.customPrompt.trim()
+            ? current.config.customPrompt.trim()
+            : undefined
         const report = await runRealOrFallbackTriage({
           rootPath: this.rootPath,
           run,
@@ -1481,6 +1633,7 @@ export class HarborOrchestrationEngine {
           agent: triageExec.agent,
           model: triageExec.model,
           rolePrompt,
+          customPrompt,
           similarIssues: similar,
           fallbackBuilder: () => this.runGuardedTriageAnalysis(run, manifest)
         })
@@ -2042,6 +2195,9 @@ export class HarborOrchestrationEngine {
         sections.push(readFileSync(rolePath, 'utf8').trim())
       }
     }
+    if (typeof node.config.customPrompt === 'string' && node.config.customPrompt.trim()) {
+      sections.push(`## Additional Stage Instructions\n${node.config.customPrompt.trim()}`)
+    }
     if (this.rootPath && Array.isArray(node.config.sopFiles)) {
       for (const sopRel of node.config.sopFiles) {
         const sopPath = path.join(this.rootPath, String(sopRel))
@@ -2216,7 +2372,11 @@ export class HarborOrchestrationEngine {
       .flatMap((s) => s.releaseWorkflows ?? [])
 
     let rolePrompt: string | undefined
+    let customPrompt: string | undefined
     let sopSummary: string | undefined
+    if (node && typeof node.config.customPrompt === 'string' && node.config.customPrompt.trim()) {
+      customPrompt = node.config.customPrompt.trim()
+    }
     if (this.rootPath && node) {
       if (typeof node.config.roleFile === 'string') {
         const rp = path.join(this.rootPath, node.config.roleFile)
@@ -2239,6 +2399,7 @@ export class HarborOrchestrationEngine {
       reviewerAgent: run.assignedReviewerAgent,
       reviewerModel: run.assignedReviewerModel,
       rolePrompt,
+      customPrompt,
       sopSummary,
       compressedDiff: rawDiffParts.join('\n\n'),
       testFindings,
@@ -2424,8 +2585,29 @@ export class HarborOrchestrationEngine {
       )
     }
 
+    const tokenKey =
+      manifest.issueSource.tokenSecretKey || `tracker.${manifest.issueSource.provider}.token`
+    const token = await this.orca.secrets.get(tokenKey)
+    if (input.publicReplyDraft !== undefined && run.triageReport) {
+      run.triageReport.publicSanitizedDraft = sanitizePublicReply(
+        input.publicReplyDraft,
+        manifest.subRepos,
+        this.rootPath
+      )
+    }
+
     if (input.decision === 'reject') {
       run.stage = 'closed_invalid'
+      if (!run.issueKey.startsWith('local:')) {
+        const closeReply = sanitizePublicReply(
+          input.publicReplyDraft ||
+            run.triageReport?.publicSanitizedDraft ||
+            'Thank you for your feedback. After review, we are closing this item as out of current scope.',
+          manifest.subRepos,
+          this.rootPath
+        )
+        await this.issueAdapter.closeIssue(manifest.issueSource, run.issueNumber, closeReply, token)
+      }
       await this.locks.releaseLock(this.rootPath, run.issueKey)
       this.pushNotice(`Rejected & closed ${run.issueKey}`)
       return this.broadcastState()
@@ -2433,9 +2615,33 @@ export class HarborOrchestrationEngine {
 
     if (input.decision === 'request_info') {
       run.stage = 'waiting_user_feedback'
+      if (!run.issueKey.startsWith('local:')) {
+        const askReply = sanitizePublicReply(
+          input.publicReplyDraft ||
+            run.triageReport?.publicSanitizedDraft ||
+            'Could you share additional reproduction details or logs so we can proceed?',
+          manifest.subRepos,
+          this.rootPath
+        )
+        await this.issueAdapter.postIssueComment(
+          manifest.issueSource,
+          run.issueNumber,
+          askReply,
+          token
+        )
+      }
       await this.locks.releaseLock(this.rootPath, run.issueKey)
       this.pushNotice(`Requested reporter feedback on ${run.issueKey}`)
       return this.broadcastState()
+    }
+
+    if (input.postPublicReplyNow && !run.issueKey.startsWith('local:') && run.triageReport?.publicSanitizedDraft) {
+      await this.issueAdapter.postIssueComment(
+        manifest.issueSource,
+        run.issueNumber,
+        sanitizePublicReply(run.triageReport.publicSanitizedDraft, manifest.subRepos, this.rootPath),
+        token
+      )
     }
 
     if (input.decision === 'arbitrate_rework') {

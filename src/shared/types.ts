@@ -58,6 +58,7 @@ export interface PipelineEditorMetadata {
   subRepos: Array<{ id: string; name: string; relativePath: string }>
   roleFiles: string[]
   sopFiles: string[]
+  filePreviews?: Record<string, string>
   agents: DiscoveredAgentInfo[]
   roleSlots: RoleSlotBinding[]
 }
@@ -245,6 +246,8 @@ export interface DualTrackTriageReport {
   recommendedCoderAgent: OrcaAgentKind
   publicSanitizedDraft: string
   similarIssues: SimilarIssueHit[]
+  executionSource?: 'live_cli' | 'heuristic_fallback'
+  executionNote?: string
 }
 
 export type ReviewVerdict = 'approved' | 'blocker' | 'escalate'
@@ -267,6 +270,8 @@ export interface CrossReviewReport {
   suggestedReleaseLevel: ReleaseLevel
   suggestedActions: string[]
   evidencePaths: string[]
+  executionSource?: 'live_cli' | 'heuristic_fallback'
+  executionNote?: string
 }
 
 export type CiCheckStatus = 'success' | 'failure' | 'pending' | 'unknown'
@@ -442,6 +447,8 @@ export interface RepoTelemetryRow {
   openIssueCount: number
   openPrCount: number
   ciStatus: CiCheckStatus
+  dependsOn?: string[]
+  releaseWorkflows?: string[]
 }
 
 export interface AgentPerformanceStat {
@@ -512,6 +519,14 @@ export interface DetectedRepoWorkflow {
   workflowFile: string
 }
 
+export interface HarborEnginePrefs {
+  pollIntervalSec: number
+  autoClaimLock: boolean
+  lockLeaseMinutes: number
+  maxReviewRounds: number
+  worktreeRetentionHours: number
+}
+
 export interface HarborDashboardState {
   initialized: boolean
   rootWorkspacePath: string | null
@@ -524,6 +539,7 @@ export interface HarborDashboardState {
   activePresetId: 'dual_gate' | 'fast_single_gate' | 'lean_direct' | 'custom'
   pipelineCapabilitiesZh: string[]
   pipelineCapabilitiesEn: string[]
+  enginePrefs?: HarborEnginePrefs
   hostEnv: HostAuthAndAgentsStatus
   issueSource: IssueSourceConfig | null
   issueSync: IssueSyncDiagnostic

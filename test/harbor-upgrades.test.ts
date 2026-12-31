@@ -273,3 +273,78 @@ prompt: |-
   })
   assert.ok(subshellPush?.deny.includes('Human Final Gate'))
 })
+
+test('v0.11.0: runtime enginePrefs sync maxReviewRounds into pipeline YAML, sub-repo topology edits persist cleanly, and openWorkspaceFile blocks path traversal', async () => {
+  const rootDir = mkdtempSync(path.join(os.tmpdir(), 'harbor-v011-'))
+  const host = mockHost({
+    settings: { pollIntervalSec: 120, language: 'zh-CN' },
+    results: {
+      'workspace.readContext': null,
+      'workspace.list': {
+        workspaces: [
+          { id: 'ws1', kind: 'folder', name: 'Suite', path: rootDir, branch: 'main', hostId: 'local' }
+        ],
+        truncated: false
+      },
+      'project.list': {
+        projects: [{ id: 'p1', name: 'Suite', kind: 'folder', hostId: 'local', path: rootDir }],
+        truncated: false
+      },
+      'editor.open': { opened: true }
+    }
+  })
+
+  const worker = await mountWorker(workerModule, { host })
+  try {
+    await worker.request('harbor.selectWorkspace', { rootPath: rootDir })
+    await worker.request('harbor.scaffoldHarbor', {
+      projectName: 'AcmeSuite',
+      issueProvider: 'github',
+      issueRepo: 'acme-org/feedback',
+      isPublicIssueRepo: true,
+      subReposCsv: 'shared-proto=acme-org/shared-proto,cloud-gw=acme-org/cloud-gw'
+    })
+
+    // 1. Update enginePrefs -> syncs maxReviewRounds into pipeline.harbor.yaml
+    const afterPrefs = await worker.request('harbor.updateEnginePrefs', {
+      pollIntervalSec: 300,
+      maxReviewRounds: 4,
+      worktreeRetentionHours: 6
+    })
+    assert.equal(afterPrefs.enginePrefs?.pollIntervalSec, 300)
+    assert.equal(afterPrefs.enginePrefs?.maxReviewRounds, 4)
+    assert.equal(afterPrefs.enginePrefs?.worktreeRetentionHours, 6)
+    const savedYaml = readFileSync(path.join(rootDir, '.harbor', 'pipeline.harbor.yaml'), 'utf8')
+    assert.ok(savedYaml.includes('maxLoopCount: 4'))
+
+    // 2. Update sub-repo dependsOn & releaseWorkflows (must strip self-cycle!)
+    const afterSubCfg = await worker.request('harbor.updateSubRepoConfig', {
+      subRepoId: 'cloud-gw',
+      dependsOn: ['shared-proto', 'cloud-gw'],
+      releaseWorkflows: ['deploy-prod.yml'],
+      roleDescription: 'Core API Gateway'
+    })
+    const gwRow = afterSubCfg.repos.find((r) => r.id === 'cloud-gw')
+    assert.deepEqual(gwRow?.dependsOn, ['shared-proto'])
+    assert.deepEqual(gwRow?.releaseWorkflows, ['deploy-prod.yml'])
+    assert.equal(gwRow?.roleDescription, 'Core API Gateway')
+
+    // 3. openWorkspaceFile allows workspace-relative file and rejects ../ traversal
+    const okOpen = await worker.request('harbor.openWorkspaceFile', {
+      relativePath: '.harbor/roles/coder.md'
+    })
+    assert.equal(okOpen.opened, true)
+    const blockedTraversal = await worker.request('harbor.openWorkspaceFile', {
+      relativePath: '../../etc/passwd'
+    })
+    assert.equal(blockedTraversal.opened, false)
+    assert.equal(blockedTraversal.path, null)
+
+    // 4. Editor metadata includes live filePreviews
+    const meta = await worker.request('harbor.getEditorMetadata')
+    assert.ok(meta.filePreviews?.['.harbor/roles/coder.md']?.length)
+  } finally {
+    await worker.deactivate()
+    rmSync(rootDir, { recursive: true, force: true })
+  }
+})

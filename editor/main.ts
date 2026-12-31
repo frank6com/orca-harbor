@@ -1202,11 +1202,15 @@ function renderTopbarAndPalette(): void {
 
   const modeSwitch = document.createElement('div')
   modeSwitch.className = 'hb-mode-switch'
-  const mkModeBtn = (mode: 'guided' | 'canvas', text: string) => {
+  const mkModeBtn = (mode: 'guided' | 'canvas', svgIcon: string, text: string, tip: string) => {
     const b = document.createElement('button')
     b.type = 'button'
     b.className = `hb-mode-btn ${editorViewMode === mode ? 'active' : ''}`
-    b.textContent = text
+    b.title = tip
+    b.style.display = 'inline-flex'
+    b.style.alignItems = 'center'
+    b.style.gap = '6px'
+    b.innerHTML = `${svgIcon}<span>${text}</span>`
     b.addEventListener('click', () => {
       editorViewMode = mode
       renderAll()
@@ -1216,9 +1220,27 @@ function renderTopbarAndPalette(): void {
     })
     return b
   }
+  const listSvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>'
+  const graphSvg =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="3" width="6" height="6" rx="1"/><rect x="9" y="15" width="6" height="6" rx="1"/><path d="M9 6h6"/><path d="M6 9v3a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V9"/></svg>'
   modeSwitch.append(
-    mkModeBtn('guided', isZh ? '1. 顺序流程编排器 (可调序 / 可增删)' : '1. Ordered Step Sequencer'),
-    mkModeBtn('canvas', isZh ? '2. 二维节点连线画布' : '2. 2D Node-Wire Canvas')
+    mkModeBtn(
+      'guided',
+      listSvg,
+      isZh ? '列表视图 · 步骤编排' : 'List View · Steps',
+      isZh
+        ? '日常推荐：按先后顺序查看、上下移动、插删环节及配置参数（与画布视图实时互通）'
+        : 'Reorder, insert, remove and configure stages in a clean linear list'
+    ),
+    mkModeBtn(
+      'canvas',
+      graphSvg,
+      isZh ? '画布视图 · 分支连线' : 'Graph View · DAG',
+      isZh
+        ? '进阶连线：查看与编辑多路条件分流、打回回环连线与节点坐标（与列表视图实时互通）'
+        : 'Inspect and wire multi-branch routing and rework loops visually'
+    )
   )
 
   const health = validatePipeline(currentModel.spec)
@@ -1764,8 +1786,8 @@ function renderCanvasOverviewGuide(): void {
   const tip = document.createElement('div')
   tip.style.cssText = 'font-size:11.5px;color:var(--hb-muted);line-height:1.5;'
   tip.textContent = isZh
-    ? '• 点击画布中任意节点或连线即可在此处编辑它的具体策略。\n• 想按环节用开关直观调整流程，可切回顶部「1. 向导式流程设置」。\n• 下方是系统支持的全部 9 类流程积木，可随时插入新节点（如多加一道安全审计 Agent）：'
-    : 'Click any node or wire on the canvas to configure it, or add extra stage nodes below:'
+    ? '• 点击画布中任意节点或连线即可在此处编辑具体策略。\n• 顶部「列表视图」与「画布视图」是同一份流水线的两种平行视角：日常上下调序、插删步骤切到「列表视图」更直观。\n• 下方是系统支持的全部 9 类流程节点积木，可随时点击添加：'
+    : 'Click any node or wire on the canvas to configure it. List View and Graph View edit the exact same pipeline in real time:'
   tip.style.whiteSpace = 'pre-line'
   drawer.append(tip)
 
@@ -1984,60 +2006,69 @@ function renderContextEnricherForm(node: PipelineNode, container: HTMLElement = 
 function renderAgentNodeForm(node: PipelineNode, container: HTMLElement = drawer): void {
   const cfg = node.config
   const hasFixed = typeof cfg.fixedAgent === 'string' && cfg.fixedAgent.length > 0
+  const defaultSlot =
+    node.kind === 'readonly_agent'
+      ? 'triage'
+      : node.kind === 'cross_review_agent'
+        ? 'reviewer'
+        : 'coder'
+  const curSlot = String(cfg.agentSlot ?? defaultSlot)
 
-  container.append(
-    makeSelect(
-      isZh ? '执行软件与模型指派方式' : 'Agent Binding Mode',
-      hasFixed ? 'fixed' : 'slot',
-      [
-        {
-          value: 'slot',
-          label: isZh ? '按角色槽位绑定 (随主仓共享，本地映射软件与模型)' : 'Role Slot (Portable across team)'
-        },
-        {
-          value: 'fixed',
-          label: isZh ? '在此步骤直接指定具体软件与模型' : 'Pin Specific CLI & Model on This Step'
-        }
-      ],
-      (mode) => {
+  const slotChoices = editorMeta.roleSlots.map((s) => ({
+    value: s.slot,
+    label: `${s.slot} (${isZh ? '本机当前绑定' : 'local'}: ${s.agent}${s.model ? ` · ${s.model}` : ''} · ${s.effort})`
+  }))
+  if (!slotChoices.some((c) => c.value === curSlot)) {
+    slotChoices.push({
+      value: curSlot,
+      label: `${curSlot} (${isZh ? '自定义角色槽位' : 'custom slot'})`
+    })
+  }
+  slotChoices.push({
+    value: '__new_slot__',
+    label: isZh ? '+ 新建专属角色槽位 (如 security / architect)…' : '+ Create Dedicated Role Slot…'
+  })
+
+  const slotWrap = makeSelect(
+    isZh ? '绑定的角色槽位（随主仓 Git 共享，推荐）' : 'Assigned Role Slot (Team-Portable)',
+    hasFixed ? curSlot : curSlot,
+    slotChoices,
+    (val) => {
+      if (val === '__new_slot__') {
+        const customName = node.kind === 'cross_review_agent' ? 'security_review' : `stage_${node.id.replace(/^node_/, '')}`
         commitSpecChange((spec) => {
           const t = spec.nodes.find((n) => n.id === node.id)
           if (!t) return
-          if (mode === 'fixed') {
-            const firstInstalled = editorMeta.agents.find((a) => a.installed)?.id ?? 'codex'
-            t.config.fixedAgent = firstInstalled
-          } else {
-            delete t.config.fixedAgent
-            delete t.config.fixedModel
-            delete t.config.fixedEffort
-          }
+          delete t.config.fixedAgent
+          delete t.config.fixedModel
+          delete t.config.fixedEffort
+          t.config.agentSlot = customName
         })
+        return
       }
-    )
-  )
-
-  if (!hasFixed) {
-    const curSlot = String(cfg.agentSlot ?? (node.kind === 'readonly_agent' ? 'triage' : node.kind === 'cross_review_agent' ? 'reviewer' : 'coder'))
-    const slotChoices = editorMeta.roleSlots.map((s) => ({
-      value: s.slot,
-      label: `${s.slot} (${isZh ? '当前本机' : 'local'}: ${s.agent}${s.model ? ` · ${s.model}` : ''})`
-    }))
-    if (!slotChoices.some((c) => c.value === curSlot)) {
-      slotChoices.push({ value: curSlot, label: `${curSlot} (${isZh ? '自定义槽位' : 'custom slot'})` })
+      commitSpecChange((spec) => {
+        const t = spec.nodes.find((n) => n.id === node.id)
+        if (!t) return
+        delete t.config.fixedAgent
+        delete t.config.fixedModel
+        delete t.config.fixedEffort
+        t.config.agentSlot = val
+      })
     }
-    slotChoices.push({ value: '__new_slot__', label: isZh ? '+ 新建独立角色槽位…' : '+ Create New Role Slot…' })
+  )
+  const slotHint = document.createElement('div')
+  slotHint.style.cssText = 'font-size:10.5px;color:var(--hb-muted);line-height:1.45;margin-top:2px;'
+  slotHint.textContent = isZh
+    ? '提示：流水线仅记录角色槽位名；每位开发者在右侧边栏「配置与编排」中为各槽位绑定自己电脑上的 CLI 与模型。'
+    : 'Pipeline stores the portable slot name; each developer maps slots to local CLIs/models in the sidebar Setup tab.'
+  slotWrap.append(slotHint)
+  container.append(slotWrap)
 
+  const isStandardSlot = curSlot === 'triage' || curSlot === 'coder' || curSlot === 'reviewer'
+  if (!isStandardSlot && !hasFixed) {
     container.append(
-      makeSelect(isZh ? '绑定的角色槽位' : 'Assigned Role Slot', curSlot, slotChoices, (val) => {
-        if (val === '__new_slot__') {
-          const customName = `slot_${node.id.replace(/^node_/, '')}`
-          setCfg(node.id, 'agentSlot', customName)
-          return
-        }
-        setCfg(node.id, 'agentSlot', val)
-      }),
       makeTextInput(
-        isZh ? '槽位标识名 (同步至侧边栏角色配置列表)' : 'Slot Key (synced with Sidebar)',
+        isZh ? '自定义槽位标识名（保存后自动出现在侧边栏角色列表中）' : 'Custom Slot Key (auto-synced to Sidebar)',
         curSlot,
         (val) => {
           const clean = val.trim().replace(/[^a-zA-Z0-9_-]/g, '')
@@ -2045,82 +2076,93 @@ function renderAgentNodeForm(node: PipelineNode, container: HTMLElement = drawer
         }
       )
     )
-  } else {
-    const curAgent = String(cfg.fixedAgent) as OrcaAgentKind
-    const agentMeta = editorMeta.agents.find((a) => a.id === curAgent)
-    const agentOptions = editorMeta.agents.map((a) => ({
-      value: a.id,
-      label: `${a.installed ? '✓ ' : ''}${a.name}${a.installed ? '' : isZh ? ' (未安装)' : ' (not installed)'}`
-    }))
-    container.append(
-      makeSelect(isZh ? '1. 执行软件 (CLI)' : '1. Agent CLI', curAgent, agentOptions, (ag) => {
-        commitSpecChange((spec) => {
-          const t = spec.nodes.find((n) => n.id === node.id)
-          if (t) {
-            t.config.fixedAgent = ag
-            t.config.fixedModel = ''
-          }
-        })
-      })
-    )
-
-    const mergedModels = getMergedModelChoices(agentMeta?.models ?? [], isZh)
-    const curFixedModel = String(cfg.fixedModel ?? '')
-    if (mergedModels.length > 0) {
-      const modelOpts = [
-        { value: '', label: isZh ? '跟随该软件当前默认模型' : 'Client Default Model' },
-        ...mergedModels.map((m) => ({ value: m.id, label: m.label }))
-      ]
-      container.append(
-        makeSelect(
-          isZh ? `2. 选用模型 (本机读取到 ${mergedModels.length} 个)` : '2. Model',
-          curFixedModel,
-          modelOpts,
-          (m) => setCfg(node.id, 'fixedModel', m)
-        )
-      )
-    } else {
-      container.append(
-        makeSelect(
-          isZh ? '2. 选用模型' : '2. Model',
-          '',
-          [{ value: '', label: isZh ? '直接使用该软件客户端内部已选好的模型' : 'Managed inside client UI' }],
-          () => undefined
-        )
-      )
-    }
-
-    container.append(
-      makeSelect(
-        isZh ? '3. 思考深度' : '3. Thinking Depth',
-        String(cfg.fixedEffort ?? 'high'),
-        ['low', 'medium', 'high', 'xhigh', 'max'].map((e) => ({
-          value: e,
-          label: formatEffortLabel(e, isZh)
-        })),
-        (ef) => setCfg(node.id, 'fixedEffort', ef)
-      )
-    )
   }
 
-  const curRole = String(cfg.roleFile ?? '.harbor/roles/coder.md')
-  const roleOpts = [...new Set([...editorMeta.roleFiles, curRole])].map((r) => ({ value: r, label: r }))
-  container.append(
-    makeSelect(isZh ? '角色人设指令文件 (Role Prompt)' : 'Role Prompt File', curRole, roleOpts, (r) =>
-      setCfg(node.id, 'roleFile', r)
-    )
+  // Role Prompt File selector + Live Markdown Preview + Open in Editor button
+  const curRole = String(
+    cfg.roleFile ??
+      (node.kind === 'readonly_agent'
+        ? '.harbor/roles/triage.md'
+        : node.kind === 'cross_review_agent'
+          ? '.harbor/roles/reviewer.md'
+          : '.harbor/roles/coder.md')
   )
+  const roleOpts = [...new Set([...editorMeta.roleFiles, curRole])].map((r) => ({ value: r, label: r }))
+  const roleField = makeSelect(
+    isZh ? '角色人设指令文件 (Role Prompt)' : 'Role Prompt File',
+    curRole,
+    roleOpts,
+    (r) => setCfg(node.id, 'roleFile', r)
+  )
+  const roleActionRow = document.createElement('div')
+  roleActionRow.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:3px;'
+  const previewText = editorMeta.filePreviews?.[curRole]
+  const rolePreviewHint = document.createElement('span')
+  rolePreviewHint.style.cssText =
+    'font-size:10.5px;color:var(--hb-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;'
+  rolePreviewHint.textContent = previewText
+    ? previewText.replace(/\s+/g, ' ').slice(0, 72)
+    : isZh
+      ? '可在编辑器中打开查看或自定义角色系统提示词'
+      : 'Open in editor to customize role system prompt'
+  const openRoleBtn = document.createElement('button')
+  openRoleBtn.type = 'button'
+  openRoleBtn.className = 'hb-btn'
+  openRoleBtn.style.cssText = 'padding:2px 8px;font-size:10.5px;'
+  openRoleBtn.textContent = isZh ? '打开文件编辑 ↗' : 'Edit File ↗'
+  openRoleBtn.addEventListener('click', () => {
+    void orca.plugin.request('harbor.openWorkspaceFile', { relativePath: curRole })
+  })
+  roleActionRow.append(rolePreviewHint, openRoleBtn)
+  roleField.append(roleActionRow)
+  container.append(roleField)
+
+  // Stage-specific inline supplemental prompt (no need to touch external .md files for quick customization!)
+  const customPromptWrap = makeTextarea(
+    isZh
+      ? '此步骤补充专属指令 / 审查重点（可选，直接追加注入给本步 Agent）'
+      : 'Stage-Specific Extra Instructions (optional, appended to prompt)',
+    typeof cfg.customPrompt === 'string' ? cfg.customPrompt : '',
+    (val) => setCfg(node.id, 'customPrompt', val.trim() || undefined)
+  )
+  customPromptWrap.style.gridColumn = '1 / -1'
+  const taEl = customPromptWrap.querySelector('textarea')
+  if (taEl) {
+    taEl.style.minHeight = '58px'
+    taEl.style.fontFamily = 'inherit'
+    taEl.placeholder = isZh
+      ? '例如：重点核查跨子仓鉴权错误码兼容性，修改接口必须同步补齐回归单测…'
+      : 'e.g. Pay special attention to cross-repo auth token expiry & regression tests…'
+  }
+  container.append(customPromptWrap)
 
   if (node.kind === 'coding_agent' || node.kind === 'cross_review_agent') {
     const selectedSops = new Set(Array.isArray(cfg.sopFiles) ? cfg.sopFiles.map(String) : [])
     const allSops = [...new Set([...editorMeta.sopFiles, ...selectedSops])]
-    container.append(
-      makeChecklist(
-        isZh ? `挂载的项目 SOP 规范 (${selectedSops.size}/${allSops.length})` : 'Attached Workspace SOPs',
-        allSops.map((s) => ({ value: s, label: s, checked: selectedSops.has(s) })),
-        (nextChecked) => setCfg(node.id, 'sopFiles', nextChecked)
-      )
+    const sopWrap = makeChecklist(
+      isZh ? `挂载的项目 SOP 规范 (${selectedSops.size}/${allSops.length})` : 'Attached Workspace SOPs',
+      allSops.map((s) => ({ value: s, label: s, checked: selectedSops.has(s) })),
+      (nextChecked) => setCfg(node.id, 'sopFiles', nextChecked)
     )
+    // Add quick "Open SOP" links inside checklist rows
+    const rows = sopWrap.querySelectorAll('.hb-check-item')
+    rows.forEach((row, idx) => {
+      const sopPath = allSops[idx]
+      if (!sopPath) return
+      row.style.justifyContent = 'space-between'
+      const editSopBtn = document.createElement('button')
+      editSopBtn.type = 'button'
+      editSopBtn.className = 'hb-btn'
+      editSopBtn.style.cssText = 'padding:1px 6px;font-size:10px;'
+      editSopBtn.textContent = isZh ? '查看 ↗' : 'Open ↗'
+      editSopBtn.addEventListener('click', (ev) => {
+        ev.preventDefault()
+        ev.stopPropagation()
+        void orca.plugin.request('harbor.openWorkspaceFile', { relativePath: sopPath })
+      })
+      row.append(editSopBtn)
+    })
+    container.append(sopWrap)
   }
 
   if (node.kind === 'coding_agent' && editorMeta.subRepos.length > 0) {
@@ -2177,6 +2219,89 @@ function renderAgentNodeForm(node: PipelineNode, container: HTMLElement = drawer
       )
     )
   }
+
+  // Optional collapsed single-machine CLI pin override (de-emphasized so it never clashes with Role Slots)
+  const pinDetails = document.createElement('details')
+  pinDetails.className = 'hb-raw-json'
+  pinDetails.style.gridColumn = '1 / -1'
+  if (hasFixed) pinDetails.open = true
+  const pinSummary = document.createElement('summary')
+  pinSummary.textContent = hasFixed
+    ? isZh
+      ? `高级覆盖（已启用）：此步骤固定锁定本机 ${String(cfg.fixedAgent)}`
+      : `Advanced Override (Active): Pinned to ${String(cfg.fixedAgent)}`
+    : isZh
+      ? '高级覆盖：不走角色槽位，强制在此步硬编码指定某款 CLI（仅单人本机推荐）'
+      : 'Advanced Override: Pin a specific local CLI directly to this step'
+  pinDetails.append(pinSummary)
+
+  const pinBody = document.createElement('div')
+  pinBody.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px;'
+  pinBody.append(
+    makeSwitch(
+      isZh ? '在此步骤硬编码锁定具体 CLI（覆盖角色槽位）' : 'Override Role Slot with Fixed CLI',
+      hasFixed,
+      (enabled) => {
+        commitSpecChange((spec) => {
+          const t = spec.nodes.find((n) => n.id === node.id)
+          if (!t) return
+          if (enabled) {
+            t.config.fixedAgent = editorMeta.agents.find((a) => a.installed)?.id ?? 'codex'
+          } else {
+            delete t.config.fixedAgent
+            delete t.config.fixedModel
+            delete t.config.fixedEffort
+          }
+        })
+      }
+    )
+  )
+  if (hasFixed) {
+    const curAgent = String(cfg.fixedAgent) as OrcaAgentKind
+    const agentMeta = editorMeta.agents.find((a) => a.id === curAgent)
+    const agentOptions = editorMeta.agents.map((a) => ({
+      value: a.id,
+      label: `${a.installed ? '✓ ' : ''}${a.name}${a.installed ? '' : isZh ? ' (未安装)' : ' (not installed)'}`
+    }))
+    pinBody.append(
+      makeSelect(isZh ? '锁定执行 CLI' : 'Pinned CLI', curAgent, agentOptions, (ag) => {
+        commitSpecChange((spec) => {
+          const t = spec.nodes.find((n) => n.id === node.id)
+          if (t) {
+            t.config.fixedAgent = ag
+            t.config.fixedModel = ''
+          }
+        })
+      })
+    )
+    const mergedModels = getMergedModelChoices(agentMeta?.models ?? [], isZh)
+    if (mergedModels.length > 0) {
+      pinBody.append(
+        makeSelect(
+          isZh ? '锁定模型' : 'Pinned Model',
+          String(cfg.fixedModel ?? ''),
+          [
+            { value: '', label: isZh ? '跟随软件默认模型' : 'Client Default Model' },
+            ...mergedModels.map((m) => ({ value: m.id, label: m.label }))
+          ],
+          (m) => setCfg(node.id, 'fixedModel', m)
+        )
+      )
+    }
+    pinBody.append(
+      makeSelect(
+        isZh ? '思考深度' : 'Thinking Depth',
+        String(cfg.fixedEffort ?? 'high'),
+        ['low', 'medium', 'high', 'xhigh', 'max'].map((e) => ({
+          value: e,
+          label: formatEffortLabel(e, isZh)
+        })),
+        (ef) => setCfg(node.id, 'fixedEffort', ef)
+      )
+    )
+  }
+  pinDetails.append(pinBody)
+  container.append(pinDetails)
 }
 
 function renderConditionRouterForm(node: PipelineNode, container: HTMLElement = drawer): void {
@@ -2682,37 +2807,82 @@ function defaultForwardLabel(kind: PipelineNodeKind): string {
   return 'next'
 }
 
-function swapAdjacentChainSteps(firstId: string, secondId: string): void {
+interface LogicalStepUnit {
+  primary: PipelineNode
+  attachedRouter: PipelineNode | null
+  headId: string
+  tailId: string
+}
+
+function extractLogicalGuidedUnits(spec: HarborPipelineSpec): LogicalStepUnit[] {
+  const raw = extractPrimaryOrderedChain(spec)
+  const units: LogicalStepUnit[] = []
+  for (let i = 0; i < raw.length; i++) {
+    const cur = raw[i]
+    const next = raw[i + 1]
+    if (
+      (cur.kind === 'readonly_agent' || cur.kind === 'cross_review_agent') &&
+      next?.kind === 'condition_router'
+    ) {
+      units.push({
+        primary: cur,
+        attachedRouter: next,
+        headId: cur.id,
+        tailId: next.id
+      })
+      i += 1
+    } else {
+      units.push({
+        primary: cur,
+        attachedRouter: null,
+        headId: cur.id,
+        tailId: cur.id
+      })
+    }
+  }
+  return units
+}
+
+function forwardLabelForNode(node: PipelineNode | undefined): string {
+  if (!node) return 'next'
+  if (node.kind === 'condition_router') {
+    return node.config.field === 'reviewVerdict' ? 'approved' : 'proceed'
+  }
+  return defaultForwardLabel(node.kind)
+}
+
+function swapAdjacentLogicalUnits(unitA: LogicalStepUnit, unitB: LogicalStepUnit): void {
   commitSpecChange((spec) => {
     const midEdge = spec.edges.find(
-      (e) => e.from === firstId && e.to === secondId && !isRetryOrSideExitEdge(e)
+      (e) => e.from === unitA.tailId && e.to === unitB.headId && !isRetryOrSideExitEdge(e)
     )
     if (!midEdge) return
 
     const inToFirst = spec.edges.filter(
-      (e) => e.to === firstId && e.from !== secondId && e.label !== 'blocker' && e.label !== 'blocker_retry'
+      (e) =>
+        e.to === unitA.headId &&
+        e.from !== unitB.tailId &&
+        e.label !== 'blocker' &&
+        e.label !== 'blocker_retry'
     )
     const outFromSecond = spec.edges.filter(
-      (e) => e.from === secondId && e.to !== firstId && !isRetryOrSideExitEdge(e)
+      (e) => e.from === unitB.tailId && e.to !== unitA.headId && !isRetryOrSideExitEdge(e)
     )
 
-    for (const e of inToFirst) e.to = secondId
-    for (const e of outFromSecond) e.from = firstId
-
-    const secondNode = spec.nodes.find((n) => n.id === secondId)
-    midEdge.from = secondId
-    midEdge.to = firstId
-    if (secondNode) {
-      midEdge.label =
-        secondNode.kind === 'condition_router'
-          ? secondNode.config.field === 'reviewVerdict'
-            ? 'approved'
-            : 'proceed'
-          : defaultForwardLabel(secondNode.kind)
+    for (const e of inToFirst) e.to = unitB.headId
+    const tailANode = spec.nodes.find((n) => n.id === unitA.tailId)
+    for (const e of outFromSecond) {
+      e.from = unitA.tailId
+      e.label = forwardLabelForNode(tailANode)
     }
 
-    const idx1 = spec.nodes.findIndex((n) => n.id === firstId)
-    const idx2 = spec.nodes.findIndex((n) => n.id === secondId)
+    const tailBNode = spec.nodes.find((n) => n.id === unitB.tailId)
+    midEdge.from = unitB.tailId
+    midEdge.to = unitA.headId
+    midEdge.label = forwardLabelForNode(tailBNode)
+
+    const idx1 = spec.nodes.findIndex((n) => n.id === unitA.primary.id)
+    const idx2 = spec.nodes.findIndex((n) => n.id === unitB.primary.id)
     if (idx1 >= 0 && idx2 >= 0) {
       const tmp = spec.nodes[idx1]
       spec.nodes[idx1] = spec.nodes[idx2]
@@ -2720,6 +2890,215 @@ function swapAdjacentChainSteps(firstId: string, secondId: string): void {
     }
     recomputePositionsInPlace(spec)
   })
+}
+
+function spliceSingleNodeOut(spec: HarborPipelineSpec, nodeId: string): void {
+  const inEdges = spec.edges.filter(
+    (e) => e.to === nodeId && e.label !== 'blocker' && e.label !== 'blocker_retry'
+  )
+  const outPrimary = spec.edges.find((e) => e.from === nodeId && !isRetryOrSideExitEdge(e))
+
+  if (outPrimary) {
+    for (const inE of inEdges) {
+      if (inE.from === outPrimary.to) continue
+      const dup = spec.edges.some(
+        (other) => other !== inE && other.from === inE.from && other.to === outPrimary.to
+      )
+      if (!dup) {
+        inE.to = outPrimary.to
+      }
+    }
+  }
+
+  const sideTargets = spec.edges
+    .filter((e) => e.from === nodeId && (e.label === 'needs_info' || e.label === 'invalid'))
+    .map((e) => e.to)
+
+  spec.nodes = spec.nodes.filter((n) => n.id !== nodeId)
+  spec.edges = spec.edges.filter((e) => e.from !== nodeId && e.to !== nodeId)
+
+  for (const st of sideTargets) {
+    const stillReferenced = spec.edges.some((e) => e.from === st || e.to === st)
+    if (!stillReferenced) {
+      spec.nodes = spec.nodes.filter((n) => n.id !== st)
+    }
+  }
+}
+
+function removeLogicalUnitAndBridgeChain(unit: LogicalStepUnit): void {
+  commitSpecChange((spec) => {
+    if (unit.attachedRouter) {
+      spliceSingleNodeOut(spec, unit.attachedRouter.id)
+    }
+    spliceSingleNodeOut(spec, unit.primary.id)
+    recomputePositionsInPlace(spec)
+  })
+  expandedStepIds.delete(unit.primary.id)
+  if (unit.attachedRouter) expandedStepIds.delete(unit.attachedRouter.id)
+  renderAll()
+}
+
+function renderAttachedRouterInlineControls(
+  routerNode: PipelineNode,
+  container: HTMLElement
+): void {
+  const field = String(routerNode.config.field ?? 'triageVerdict')
+  const box = document.createElement('div')
+  box.className = 'hb-route-card'
+  box.style.gridColumn = '1 / -1'
+
+  const title = document.createElement('div')
+  title.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;'
+  const strong = document.createElement('strong')
+  strong.style.cssText = 'font-size:11.5px;color:var(--hb-fg);'
+  strong.textContent =
+    field === 'reviewVerdict'
+      ? isZh
+        ? '复核打回重修与循环守卫策略（与画布视图回环连线实时同步）'
+        : 'Review Pushback & Loop Guard Policy (Synced with Graph View)'
+      : isZh
+        ? '初审异常单自动分流策略（与画布视图旁路分支实时同步）'
+        : 'Triage Auto-Routing Policy (Synced with Graph View)'
+  const toGraphBtn = document.createElement('button')
+  toGraphBtn.type = 'button'
+  toGraphBtn.className = 'hb-btn'
+  toGraphBtn.style.cssText = 'padding:2px 8px;font-size:10.5px;'
+  toGraphBtn.textContent = isZh ? '在画布视图查看分支线 ↗' : 'View Wires in Graph ↗'
+  toGraphBtn.addEventListener('click', () => {
+    selectedNodeId = routerNode.id
+    selectedEdgeId = null
+    editorViewMode = 'canvas'
+    renderAll()
+    requestAnimationFrame(() => fitToViewport())
+  })
+  title.append(strong, toGraphBtn)
+  box.append(title)
+
+  if (field === 'reviewVerdict') {
+    const hasBlockerWire = currentModel.spec.edges.some(
+      (e) => e.from === routerNode.id && (e.label === 'blocker' || e.label === 'blocker_retry')
+    )
+    box.append(
+      makeSwitch(
+        isZh
+          ? '发现阻塞级缺陷 (blocker) 时自动打回给编码 Agent 返工修复'
+          : 'Auto-send blocker findings back to Coding Agent for repair',
+        hasBlockerWire,
+        (enabled) => {
+          commitSpecChange((spec) => {
+            spec.edges = spec.edges.filter(
+              (e) => !(e.from === routerNode.id && (e.label === 'blocker' || e.label === 'blocker_retry'))
+            )
+            if (enabled) {
+              const coderTarget = spec.nodes.find((n) => n.kind === 'coding_agent')
+              if (coderTarget) {
+                spec.edges.push({
+                  id: `e_blocker_${Date.now().toString(36).slice(-3)}`,
+                  from: routerNode.id,
+                  to: coderTarget.id,
+                  label: 'blocker'
+                })
+              }
+            }
+          })
+        }
+      )
+    )
+    if (hasBlockerWire) {
+      box.append(
+        makeSelect(
+          isZh ? '最大自动打回重修轮次（超限后自动升级给你人工仲裁，防止死循环烧额度）' : 'Max Automated Repair Rounds Before Human Escalation',
+          String(routerNode.config.maxLoopCount ?? 2),
+          ['1', '2', '3', '4', '5'].map((n) => ({
+            value: n,
+            label: isZh ? `最多自动打回 ${n} 轮` : `Max ${n} round(s)`
+          })),
+          (v) => setCfg(routerNode.id, 'maxLoopCount', Number(v))
+        )
+      )
+    }
+  } else {
+    const hasNeedsInfoExit = currentModel.spec.edges.some(
+      (e) => e.from === routerNode.id && e.label === 'needs_info'
+    )
+    const hasInvalidExit = currentModel.spec.edges.some(
+      (e) => e.from === routerNode.id && e.label === 'invalid'
+    )
+    box.append(
+      makeSwitch(
+        isZh
+          ? '当复现信息不足 (needs_info) 时：自动发送脱敏追问回帖并挂起等待补充'
+          : 'When Needs Info: auto-post sanitized reply & wait for reporter feedback',
+        hasNeedsInfoExit,
+        (enabled) => {
+          commitSpecChange((spec) => {
+            spec.edges = spec.edges.filter(
+              (e) => !(e.from === routerNode.id && e.label === 'needs_info')
+            )
+            if (enabled) {
+              let waitNode = spec.nodes.find(
+                (n) => n.kind === 'release_and_close' && n.config.mode === 'reply_wait_feedback'
+              )
+              if (!waitNode) {
+                waitNode = {
+                  id: 'node_public_wait',
+                  kind: 'release_and_close',
+                  label: 'Reply & Await Feedback',
+                  position: { x: 1154, y: 168 },
+                  config: { mode: 'reply_wait_feedback', applyLabel: 'needs-more-info' }
+                }
+                spec.nodes.push(waitNode)
+              }
+              spec.edges.push({
+                id: `e_needs_info_${Date.now().toString(36).slice(-3)}`,
+                from: routerNode.id,
+                to: waitNode.id,
+                label: 'needs_info'
+              })
+              recomputePositionsInPlace(spec)
+            }
+          })
+        }
+      ),
+      makeSwitch(
+        isZh
+          ? '当判定为无效/灌水提议 (invalid) 时：自动发送礼貌说明并关闭 Issue'
+          : 'When Invalid Proposal: auto-post polite explanation & close issue',
+        hasInvalidExit,
+        (enabled) => {
+          commitSpecChange((spec) => {
+            spec.edges = spec.edges.filter(
+              (e) => !(e.from === routerNode.id && e.label === 'invalid')
+            )
+            if (enabled) {
+              let closeNode = spec.nodes.find(
+                (n) => n.kind === 'release_and_close' && n.config.mode === 'close_invalid'
+              )
+              if (!closeNode) {
+                closeNode = {
+                  id: 'node_auto_close',
+                  kind: 'release_and_close',
+                  label: 'Close Invalid Proposal',
+                  position: { x: 1154, y: 282 },
+                  config: { mode: 'close_invalid', applyLabel: 'invalid' }
+                }
+                spec.nodes.push(closeNode)
+              }
+              spec.edges.push({
+                id: `e_invalid_${Date.now().toString(36).slice(-3)}`,
+                from: routerNode.id,
+                to: closeNode.id,
+                label: 'invalid'
+              })
+              recomputePositionsInPlace(spec)
+            }
+          })
+        }
+      )
+    )
+  }
+
+  container.append(box)
 }
 
 function insertStepAfterInChain(afterNodeId: string, nextNodeId: string | null, kind: PipelineNodeKind): void {
@@ -2783,67 +3162,26 @@ function insertStepAfterInChain(afterNodeId: string, nextNodeId: string | null, 
   renderAll()
 }
 
-function removeStepAndBridgeChain(nodeId: string): void {
-  commitSpecChange((spec) => {
-    const inEdges = spec.edges.filter(
-      (e) => e.to === nodeId && e.label !== 'blocker' && e.label !== 'blocker_retry'
-    )
-    const outPrimary = spec.edges.find(
-      (e) => e.from === nodeId && !isRetryOrSideExitEdge(e)
-    )
-
-    if (outPrimary) {
-      for (const inE of inEdges) {
-        if (inE.from === outPrimary.to) continue
-        const dup = spec.edges.some(
-          (other) => other !== inE && other.from === inE.from && other.to === outPrimary.to
-        )
-        if (!dup) {
-          inE.to = outPrimary.to
-        }
-      }
-    }
-
-    // Track any side-exit leaf nodes attached exclusively to this node (e.g. reply_wait / auto_close)
-    const sideTargets = spec.edges
-      .filter((e) => e.from === nodeId && (e.label === 'needs_info' || e.label === 'invalid'))
-      .map((e) => e.to)
-
-    spec.nodes = spec.nodes.filter((n) => n.id !== nodeId)
-    spec.edges = spec.edges.filter((e) => e.from !== nodeId && e.to !== nodeId)
-
-    for (const st of sideTargets) {
-      const stillReferenced = spec.edges.some((e) => e.from === st || e.to === st)
-      if (!stillReferenced) {
-        spec.nodes = spec.nodes.filter((n) => n.id !== st)
-      }
-    }
-    recomputePositionsInPlace(spec)
-  })
-  expandedStepIds.delete(nodeId)
-  renderAll()
-}
-
 function renderGuidedView(): void {
   guidedPane.replaceChildren()
   const spec = currentModel.spec
   const inner = document.createElement('div')
   inner.className = 'hb-guided-inner'
 
-  // ---- 1. Architectural Explanation Banner (Explains clearly that NOTHING is hardcoded!) ----
+  // ---- 1. Clear View Relationship & Dynamic Reorderable Explanation Banner ----
   const banner = document.createElement('div')
   banner.style.cssText =
     'padding:13px 16px;border-radius:10px;border:1px solid rgba(59,130,246,0.38);background:rgba(59,130,246,0.09);display:flex;flex-direction:column;gap:5px;'
   const bTitle = document.createElement('strong')
   bTitle.style.cssText = 'font-size:13px;color:#60a5fa;'
   bTitle.textContent = isZh
-    ? '动态可调序流水线说明（所有环节均非写死，与右侧工作台 1:1 实时联动）'
-    : 'Dynamic Reorderable Pipeline (Zero Hardcoded Stages — Live Synced with Workbench)'
+    ? '列表视图与画布视图平行互通（所有业务步骤均可调序增删，与右侧闭环工作台 1:1 实时同步）'
+    : 'Parallel List & Graph Views (Zero Hardcoded Stages — Live Synced with Workbench)'
   const bDesc = document.createElement('div')
   bDesc.style.cssText = 'font-size:12px;color:var(--hb-fg);line-height:1.55;'
   bDesc.textContent = isZh
-    ? '• 调整执行顺序：每个步骤卡右上角均可点击「↑ 上移」或「↓ 下移」自由对调先后执行顺序。\n• 任意位置增删：点击任意两步之间的「+ 在此处插入新环节」即可插入额外的 AI 分析、写代码、补测试、异构复核或人工审批卡点；不需要的步骤点「移除」会自动桥接上下游。\n• 实时生效：下方改名、调序或增删后，右侧 Harbor「闭环工作台」的步骤条与调度引擎会立刻按你的新顺序运行。'
-    : 'Use Up/Down on any step to change execution order, "+ Insert Step Here" between any two steps to add stages, or Remove to splice a stage out.'
+    ? '• 两种平行视角：当前「列表视图」把主线流程拉直展示，适合日常上下调序、插删步骤及配置角色与 SOP；顶部「画布视图」适合查看或自由拖拽多路条件分支连线。\n• 内聚分流与循环守卫：初审的「信息不足追问 / 无效单自动关闭」和复核的「阻塞缺陷自动打回轮次」已直接整合在对应步骤的「配置此步参数 ▼」中，移动步骤时自动成组迁移，不会错位。'
+    : '• Parallel views: List View is ideal for reordering, inserting/removing stages, and binding roles & SOPs; switch to Graph View anytime to inspect or wire multi-way branches.\n• Cohesive routing: Triage auto-routing and Review rework loop caps are built directly into those steps so moving stages never breaks branch logic.'
   bDesc.style.whiteSpace = 'pre-line'
   banner.append(bTitle, bDesc)
   inner.append(banner)
@@ -2906,9 +3244,11 @@ function renderGuidedView(): void {
   presetBox.append(presetGrid)
   inner.append(presetBox)
 
-  // ---- 3. Live Dynamic Ordered Step Sequence (`chainNodes`) ----
-  const chainNodes = extractPrimaryOrderedChain(spec)
-  const insertableCatalog = NODE_CATALOG.filter((c) => c.kind !== 'issue_source')
+  // ---- 3. Live Dynamic Ordered Business Step Sequence (`logicalUnits`) ----
+  const logicalUnits = extractLogicalGuidedUnits(spec)
+  const insertableCatalog = NODE_CATALOG.filter(
+    (c) => c.kind !== 'issue_source' && c.kind !== 'condition_router'
+  )
 
   const renderInsertDivider = (afterNodeId: string, nextNodeId: string | null, stepAfterNum: number) => {
     const wrap = document.createElement('div')
@@ -2976,18 +3316,25 @@ function renderGuidedView(): void {
         grid.append(choice)
       }
       picker.append(grid)
+      const graphNote = document.createElement('div')
+      graphNote.style.cssText = 'font-size:11px;color:var(--hb-muted);'
+      graphNote.textContent = isZh
+        ? '提示：如需自定义复杂的多路条件分流连线，可切换至顶部「画布视图 · 分支连线」自由添加路由节点与拉线。'
+        : 'Tip: Switch to Graph View in the top bar anytime to wire custom multi-branch condition routers.'
+      picker.append(graphNote)
       wrap.append(picker)
     }
 
     return wrap
   }
 
-  chainNodes.forEach((node, idx) => {
+  logicalUnits.forEach((unit, idx) => {
+    const node = unit.primary
     const stepNum = idx + 1
     const meta = metaForKind(node.kind)
     const isEntryTrigger = idx === 0 && node.kind === 'issue_source'
-    const canMoveUp = idx > 1 || (idx === 1 && chainNodes[0]?.kind !== 'issue_source')
-    const canMoveDown = !isEntryTrigger && idx < chainNodes.length - 1
+    const canMoveUp = idx > 1 || (idx === 1 && logicalUnits[0]?.primary.kind !== 'issue_source')
+    const canMoveDown = !isEntryTrigger && idx < logicalUnits.length - 1
     const isExpanded = expandedStepIds.has(node.id)
 
     const card = document.createElement('div')
@@ -3027,10 +3374,14 @@ function renderGuidedView(): void {
 
     left.append(numEl, kindBadge, titleInp)
 
-    // Summary tags inline
+    // Summary tags inline (including attached router summary tags!)
     const tagsWrap = document.createElement('div')
     tagsWrap.style.cssText = 'display:flex;align-items:center;gap:5px;flex-wrap:wrap;'
-    for (const tg of summarizeNodeTags(node)) {
+    const combinedTags = [
+      ...summarizeNodeTags(node),
+      ...(unit.attachedRouter ? summarizeNodeTags(unit.attachedRouter) : [])
+    ]
+    for (const tg of combinedTags) {
       const sp = document.createElement('span')
       sp.className = 'hb-node-tag'
       sp.textContent = tg
@@ -3038,7 +3389,7 @@ function renderGuidedView(): void {
     }
     left.append(tagsWrap)
 
-    // Right Toolbar: [↑ 上移] [↓ 下移] [⚙️ 配置参数] [画布定位] [🗑 移除]
+    // Right Toolbar: [↑ 上移] [↓ 下移] [配置此步参数] [移除]
     const right = document.createElement('div')
     right.style.cssText = 'display:flex;align-items:center;gap:5px;flex-wrap:wrap;'
 
@@ -3050,9 +3401,9 @@ function renderGuidedView(): void {
       upBtn.disabled = doc.readOnly || !canMoveUp
       upBtn.style.opacity = upBtn.disabled ? '0.38' : '1'
       upBtn.textContent = isZh ? '↑ 上移' : '↑ Up'
-      upBtn.title = isZh ? '将此环节提前一步执行' : 'Move step earlier'
+      upBtn.title = isZh ? '将此环节（含附属分流规则）提前一步执行' : 'Move step earlier'
       upBtn.addEventListener('click', () => {
-        if (canMoveUp) swapAdjacentChainSteps(chainNodes[idx - 1].id, node.id)
+        if (canMoveUp) swapAdjacentLogicalUnits(logicalUnits[idx - 1], unit)
       })
 
       const downBtn = document.createElement('button')
@@ -3062,16 +3413,16 @@ function renderGuidedView(): void {
       downBtn.disabled = doc.readOnly || !canMoveDown
       downBtn.style.opacity = downBtn.disabled ? '0.38' : '1'
       downBtn.textContent = isZh ? '↓ 下移' : '↓ Down'
-      downBtn.title = isZh ? '将此环节延后一步执行' : 'Move step later'
+      downBtn.title = isZh ? '将此环节（含附属分流规则）延后一步执行' : 'Move step later'
       downBtn.addEventListener('click', () => {
-        if (canMoveDown) swapAdjacentChainSteps(node.id, chainNodes[idx + 1].id)
+        if (canMoveDown) swapAdjacentLogicalUnits(unit, logicalUnits[idx + 1])
       })
 
       right.append(upBtn, downBtn)
     } else {
       const fixedHint = document.createElement('span')
       fixedHint.style.cssText = 'font-size:11px;color:var(--hb-muted);'
-      fixedHint.textContent = isZh ? '流程起点' : 'Entry Trigger'
+      fixedHint.textContent = isZh ? '采集触发起点' : 'Entry Trigger'
       right.append(fixedHint)
     }
 
@@ -3101,19 +3452,20 @@ function renderGuidedView(): void {
       delBtn.disabled = doc.readOnly
       delBtn.textContent = isZh ? '移除' : 'Remove'
       delBtn.title = isZh ? '移除此步骤并自动连通前后环节' : 'Remove step and bridge neighbors'
-      delBtn.addEventListener('click', () => removeStepAndBridgeChain(node.id))
+      delBtn.addEventListener('click', () => removeLogicalUnitAndBridgeChain(unit))
       right.append(delBtn)
     }
 
     top.append(left, right)
 
-    // Capability plain-language description + side branch info if router
+    // Capability plain-language description + side branch info from node or attachedRouter
+    const branchSourceId = unit.attachedRouter ? unit.attachedRouter.id : node.id
     const sideEdges = spec.edges.filter(
-      (e) => e.from === node.id && isRetryOrSideExitEdge(e)
+      (e) => e.from === branchSourceId && isRetryOrSideExitEdge(e)
     )
     const sideSummary =
       sideEdges.length > 0
-        ? ` （${isZh ? '附加分支：' : 'Branches: '}${sideEdges
+        ? ` （${isZh ? '内置分流：' : 'Auto-routing: '}${sideEdges
             .map((se) => {
               const tNode = spec.nodes.find((n) => n.id === se.to)
               return `${displayEdgeLabel(se.label)} → ${tNode ? displayNodeLabel(tNode) : se.to}`
@@ -3126,18 +3478,21 @@ function renderGuidedView(): void {
     descP.textContent = `${isZh ? meta.descZh : meta.descEn}${sideSummary}`
     card.append(top, descP)
 
-    // Expanded inline configuration form for this exact step instance!
+    // Expanded inline configuration form for this exact step + its attached router policy!
     if (isExpanded) {
       const formGrid = document.createElement('div')
       formGrid.className = 'hb-inline-form'
       renderKindSpecificFormInto(node, formGrid)
+      if (unit.attachedRouter) {
+        renderAttachedRouterInlineControls(unit.attachedRouter, formGrid)
+      }
       card.append(formGrid)
     }
 
     inner.append(card)
 
-    const nextInChain = chainNodes[idx + 1]?.id ?? null
-    inner.append(renderInsertDivider(node.id, nextInChain, stepNum))
+    const nextInChain = logicalUnits[idx + 1]?.headId ?? null
+    inner.append(renderInsertDivider(unit.tailId, nextInChain, stepNum))
   })
 
   guidedPane.append(inner)

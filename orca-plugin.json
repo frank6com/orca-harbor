@@ -1,9 +1,10 @@
 {
   "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/schemas/plugins/orca-plugin.v2.schema.json",
   "manifestVersion": 2,
+  "publisher": "frank6com",
   "id": "harbor",
   "name": "Harbor",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Multi-repo visual AI workflow engine: issue triage, serverless Git locks, mobile IM approvals, cross-agent PR review, atomic group merge, and self-evolving engineering memory.",
   "author": {
     "name": "frank6com",

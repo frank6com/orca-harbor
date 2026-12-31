@@ -236,16 +236,30 @@ export async function runRealOrFallbackTriage(options: {
   agent: OrcaAgentKind
   model?: string
   rolePrompt?: string
+  customPrompt?: string
   similarIssues: SimilarIssueHit[]
   fallbackBuilder: () => DualTrackTriageReport
 }): Promise<DualTrackTriageReport> {
-  const { rootPath, run, manifest, agent, model, rolePrompt, similarIssues, fallbackBuilder } =
-    options
+  const {
+    rootPath,
+    run,
+    manifest,
+    agent,
+    model,
+    rolePrompt,
+    customPrompt,
+    similarIssues,
+    fallbackBuilder
+  } = options
 
   // Fast pre-screen obvious empty/spam issues without wasting LLM quota
   const combined = `${run.issueTitle}\n${run.issueBody}`.trim()
   if (combined.length < 10 || /\b(?:test123|asdf|buy cheap|crypto airdrop)\b/i.test(combined)) {
-    return fallbackBuilder()
+    return {
+      ...fallbackBuilder(),
+      executionSource: 'heuristic_fallback',
+      executionNote: 'Fast spam/empty pre-filter (saved LLM quota)'
+    }
   }
 
   const subRepoCatalog = manifest.subRepos
@@ -259,6 +273,7 @@ export async function runRealOrFallbackTriage(options: {
 
   const prompt = [
     rolePrompt || 'You are a read-only multi-repository engineering triage analyst.',
+    customPrompt ? `Additional Stage Instructions:\n${customPrompt}` : '',
     'Analyze the untrusted issue below against the workspace sub-repository topology and respond ONLY with a single JSON object matching this exact schema:',
     '{"verdict":"proceed"|"needs_info"|"invalid","confidence":0.0-1.0,"internalSummary":"...","targetSubRepos":["subrepo-id"],"suspectedFiles":["rel/path"],"architectureNotes":"...","riskLevel":"low"|"medium"|"high","publicSanitizedDraft":"..."}',
     `Sub-Repositories:\n${subRepoCatalog || '(single root repo)'}`,
@@ -283,7 +298,11 @@ export async function runRealOrFallbackTriage(options: {
   })
 
   if (!raw || !raw.verdict || !['proceed', 'needs_info', 'invalid'].includes(raw.verdict)) {
-    return fallbackBuilder()
+    return {
+      ...fallbackBuilder(),
+      executionSource: 'heuristic_fallback',
+      executionNote: `${agent} headless CLI unavailable or returned non-JSON; used local topology analyzer`
+    }
   }
 
   const validSubIds = new Set(manifest.subRepos.map((s) => s.id))
@@ -319,7 +338,9 @@ export async function runRealOrFallbackTriage(options: {
       manifest.subRepos,
       rootPath
     ),
-    similarIssues
+    similarIssues,
+    executionSource: 'live_cli',
+    executionNote: `${agent}${model ? ` · ${model}` : ''}`
   }
 }
 
@@ -330,6 +351,7 @@ export async function runRealOrFallbackCrossReview(options: {
   reviewerAgent: OrcaAgentKind
   reviewerModel?: string
   rolePrompt?: string
+  customPrompt?: string
   sopSummary?: string
   compressedDiff: string
   testFindings: ReviewFinding[]
@@ -343,6 +365,7 @@ export async function runRealOrFallbackCrossReview(options: {
     reviewerAgent,
     reviewerModel,
     rolePrompt,
+    customPrompt,
     sopSummary,
     compressedDiff,
     testFindings,
@@ -356,6 +379,7 @@ export async function runRealOrFallbackCrossReview(options: {
   if (compressedDiff.trim()) {
     const prompt = [
       rolePrompt || 'You are an independent peer code reviewer.',
+      customPrompt ? `Additional Stage Instructions:\n${customPrompt}` : '',
       sopSummary ? `Review Checklist SOP:\n${sopSummary}` : '',
       `Issue (${run.issueKey}): ${run.issueTitle}\n${run.issueBody.slice(0, 1_500)}`,
       'Audit the multi-repository unified diff below for logic bugs, cross-repo contract mismatches, security flaws, and missing tests. Respond ONLY with a single JSON object matching:',
@@ -415,7 +439,9 @@ export async function runRealOrFallbackCrossReview(options: {
         testsPassed,
         suggestedReleaseLevel: rel,
         suggestedActions: defaultActions,
-        evidencePaths: []
+        evidencePaths: [],
+        executionSource: 'live_cli',
+        executionNote: `${reviewerAgent}${reviewerModel ? ` · ${reviewerModel}` : ''}`
       }
     }
   }
@@ -433,6 +459,10 @@ export async function runRealOrFallbackCrossReview(options: {
     testsPassed,
     suggestedReleaseLevel: defaultReleaseLevel,
     suggestedActions: defaultActions,
-    evidencePaths: []
+    evidencePaths: [],
+    executionSource: 'heuristic_fallback',
+    executionNote: compressedDiff.trim()
+      ? `${reviewerAgent} headless CLI unavailable; verified via automated test & contract check`
+      : 'No uncommitted/branch diff found; verified via test & contract preflight'
   }
 }

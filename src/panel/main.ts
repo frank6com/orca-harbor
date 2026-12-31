@@ -78,11 +78,17 @@ interface UiDraftState {
   quickBody: string
   // 5-Step Lifecycle Card drafts
   gateComments: Record<string, string>
+  gatePublicDrafts: Record<string, string>
+  gatePostPublicNow: Record<string, boolean>
   gateAgents: Record<string, OrcaAgentKind>
   gateSubRepos: Record<string, string[]>
   groupReleases: Record<string, ReleaseLevel>
   groupActions: Record<string, string[]>
   groupCustomAction: Record<string, string>
+  // Sub-Repo topology & workflow inline drafts
+  subRepoDepsDraft: Record<string, string[]>
+  subRepoWfDraft: Record<string, string>
+  subRepoRoleDraft: Record<string, string>
   // RAG & Memory drafts
   ragQuery: string
   ragHits: SimilarIssueHit[]
@@ -151,11 +157,16 @@ const ui: UiDraftState = {
   quickTitle: '',
   quickBody: '',
   gateComments: {},
+  gatePublicDrafts: {},
+  gatePostPublicNow: {},
   gateAgents: {},
   gateSubRepos: {},
   groupReleases: {},
   groupActions: {},
   groupCustomAction: {},
+  subRepoDepsDraft: {},
+  subRepoWfDraft: {},
+  subRepoRoleDraft: {},
   ragQuery: '',
   ragHits: [],
   newLessonRepos: '*',
@@ -842,7 +853,7 @@ function renderWorkbenchTab(s: HarborDashboardState, zh: boolean): string {
                  ${zh ? '发起新改进需求（直接进入五步开发闭环）' : 'Create New Requirement'}
                </div>
                <input class="hb-input" id="hb-quick-title" value="${esc(ui.quickTitle)}" placeholder="${
-                 zh ? '需求标题：例如 升级 7130 心跳协议并在 MoonServ 与 MoonApp 同步适配' : 'Requirement title…'
+                 zh ? '需求标题：例如 升级鉴权令牌刷新协议并在 shared-protocol 与 cloud-gateway 同步适配' : 'Requirement title…'
                }" />
                <textarea class="hb-textarea" id="hb-quick-body" placeholder="${
                  zh ? '详细描述、重现步骤或架构约束（可选）…' : 'Details or constraints (optional)…'
@@ -908,7 +919,7 @@ function renderWorkbenchTab(s: HarborDashboardState, zh: boolean): string {
             ${zh ? '当前生效的动态流程链路' : 'Active Pipeline Step Sequence'}
           </div>
           <button class="hb-btn hb-btn-xs" data-action="open-canvas">
-            ${ICONS.layers} ${zh ? '调整顺序 / 增删环节' : 'Edit Steps'}
+            ${ICONS.layers} ${zh ? '打开 Harbor Flow 编排' : 'Harbor Flow'}
           </button>
         </div>
         ${renderDynamicStepperHtml(s, null, zh)}
@@ -1104,10 +1115,14 @@ function renderUnifiedRunLifecycleCard(
   if (isPreMergeGate && gate) {
     const chosenAgent = ui.gateAgents[gate.gateId] ?? gate.suggestedAgent
     const commentVal = ui.gateComments[gate.gateId] ?? ''
+    const pubDraftVal =
+      ui.gatePublicDrafts[gate.gateId] ?? gate.triageReport?.publicSanitizedDraft ?? ''
+    const postNowChecked = Boolean(ui.gatePostPublicNow[gate.gateId])
     const selectedSubIds = new Set(
       ui.gateSubRepos[gate.gateId] ??
         (gate.suggestedRepos.length > 0 ? gate.suggestedRepos : run.targetSubRepos)
     )
+    const isLiveTriage = gate.triageReport?.executionSource === 'live_cli'
 
     bodySectionHtml = `
       ${
@@ -1117,15 +1132,57 @@ function renderUnifiedRunLifecycleCard(
                  <span style="font-weight:650;font-size:11px;color:var(--hb-accent);">
                    ${ICONS.shield} ${zh ? 'AI 初审评估结论' : 'AI Triage Analysis'}
                  </span>
-                 <span class="hb-pill mono">Risk: ${esc(gate.triageReport.riskLevel)}</span>
+                 <div class="hb-row-wrap" style="gap:4px;">
+                   <span class="hb-pill ${isLiveTriage ? 'emerald' : 'mono'}" title="${esc(
+                     gate.triageReport.executionNote || ''
+                   )}">
+                     ${
+                       isLiveTriage
+                         ? zh
+                           ? 'CLI 实测推理'
+                           : 'Live CLI'
+                         : zh
+                           ? '本地拓扑快审'
+                           : 'Local Analyzer'
+                     }
+                   </span>
+                   <span class="hb-pill mono">Risk: ${esc(gate.triageReport.riskLevel)}</span>
+                 </div>
                </div>
                <div>${esc(gate.triageReport.internalSummary)}</div>
                ${
+                 gate.triageReport.architectureNotes
+                   ? `<div class="hb-ws-path">${esc(gate.triageReport.architectureNotes)}</div>`
+                   : ''
+               }
+               ${
                  run.isPublicSource
-                   ? `<div style="border-top:1px solid var(--hb-border);padding-top:4px;margin-top:2px;color:var(--hb-muted);font-size:10.5px;">
-                        <strong>${zh ? '对外脱敏回帖草稿：' : 'Sanitized Public Reply:'}</strong> ${esc(
-                          gate.triageReport.publicSanitizedDraft
-                        )}
+                   ? `<div style="border-top:1px solid var(--hb-border);padding-top:6px;margin-top:3px;display:flex;flex-direction:column;gap:5px;">
+                        <div class="hb-row-between">
+                          <strong style="font-size:10.5px;color:var(--hb-fg);">
+                            ${zh ? '对外脱敏回帖草稿（可直接编辑，提交时自动二次脱敏）：' : 'Editable Sanitized Public Reply Draft:'}
+                          </strong>
+                          <span class="hb-pill amber" style="font-size:9.5px;">${
+                            zh ? '双轨防泄密保护' : 'Leak Guard'
+                          }</span>
+                        </div>
+                        <textarea class="hb-textarea" style="min-height:52px;font-size:11px;" data-gate-pubdraft="${esc(
+                          gate.gateId
+                        )}">${esc(pubDraftVal)}</textarea>
+                        ${
+                          !run.issueKey.startsWith('local:')
+                            ? `<label class="hb-row-wrap" style="font-size:10.5px;cursor:pointer;color:var(--hb-muted);">
+                                 <input type="checkbox" data-gate-postnow="${esc(gate.gateId)}" ${
+                                   postNowChecked ? 'checked' : ''
+                                 } style="accent-color:var(--hb-accent);" />
+                                 <span>${
+                                   zh
+                                     ? '批准开工时同步将上方回复发至公网 Issue（点「追问用户 / 驳回关单」也会使用上方内容）'
+                                     : 'Post reply above to public issue upon approval (also used for Ask Info / Reject)'
+                                 }</span>
+                               </label>`
+                            : ''
+                        }
                       </div>`
                    : ''
                }
@@ -1191,14 +1248,19 @@ function renderUnifiedRunLifecycleCard(
 
   else if (isCodingNow) {
     const wtList = Object.values(run.worktrees)
+    const issueSlug = `issue-${String(run.issueNumber).replace(/[^a-zA-Z0-9_-]/g, '')}`
+    const relBriefPath = `.harbor/worktrees/${issueSlug}/HARBOR_TASK_BRIEF.md`
     bodySectionHtml = `
       <div class="hb-track-box">
-        <div style="font-weight:650;font-size:11px;color:var(--hb-accent);">
-          ${ICONS.terminal} ${
-            zh
-              ? `已在主仓上下文挂载 SOP，并为目标子仓准备隔离 Worktree：`
-              : `Isolated Git worktrees prepared:`
-          }
+        <div class="hb-row-between">
+          <span style="font-weight:650;font-size:11px;color:var(--hb-accent);">
+            ${ICONS.terminal} ${
+              zh ? `已挂载主仓 SOP 并切出子仓隔离 Worktree：` : `Isolated Git worktrees active:`
+            }
+          </span>
+          <button type="button" class="hb-btn hb-btn-xs" style="padding:1px 6px;font-size:10px;" data-open-ws-file="${esc(
+            relBriefPath
+          )}">${zh ? '任务书 ↗' : 'Brief ↗'}</button>
         </div>
         ${
           wtList.length > 0
@@ -1213,15 +1275,22 @@ function renderUnifiedRunLifecycleCard(
                 .join('')
             : `<div class="hb-ws-path">${esc(run.targetSubRepos.join(', '))}</div>`
         }
+        <div class="hb-section-sub" style="font-size:10.5px;">
+          ${
+            zh
+              ? '提示：Agent 正常结束后会自动流转下一步；若 Agent 在终端等待你确认或你已手动补改完毕，可直接点击下方按钮推进建 PR 与异构复核。'
+              : 'Tip: Auto-advances when the CLI exits; if you finished or adjusted edits manually in terminal, click Advance below.'
+          }
+        </div>
       </div>
       <div class="hb-row-wrap">
         <button class="hb-btn hb-btn-xs" data-focus-run="${esc(run.runId)}">
-          ${ICONS.terminal} ${zh ? '打开 Agent 工作终端查看' : 'Open Agent Terminal'}
+          ${ICONS.terminal} ${zh ? '查看编码终端' : 'View Terminal'}
         </button>
         <button class="hb-btn hb-btn-primary hb-btn-xs" style="flex:1;" data-advance-coding="${esc(
           run.runId
         )}">
-          ${ICONS.gitPullRequest} ${zh ? '编码完成 → 提 PR 并送交异构复核' : 'Finish Coding -> Open PR & Cross-Review'}
+          ${ICONS.gitPullRequest} ${zh ? '确认编码完成 → 提 PR 并进复核' : 'Confirm Coded -> Open PR & Review'}
         </button>
       </div>
     `
@@ -1262,9 +1331,39 @@ function renderUnifiedRunLifecycleCard(
                        : `Cross-Agent Review (${esc(run.reviewReport.reviewerAgent)} · R${run.reviewReport.round})`
                    }
                  </span>
-                 <span class="hb-pill emerald mono">${esc(run.reviewReport.verdict)}</span>
+                 <div class="hb-row-wrap" style="gap:4px;">
+                   <span class="hb-pill ${
+                     run.reviewReport.executionSource === 'live_cli' ? 'emerald' : 'mono'
+                   }" title="${esc(run.reviewReport.executionNote || '')}">
+                     ${
+                       run.reviewReport.executionSource === 'live_cli'
+                         ? zh
+                           ? 'CLI 实测审查'
+                           : 'Live CLI'
+                         : zh
+                           ? '测试与契约预检'
+                           : 'Test & Contract Check'
+                     }
+                   </span>
+                   <span class="hb-pill emerald mono">${esc(run.reviewReport.verdict)}</span>
+                 </div>
                </div>
                <div>${esc(run.reviewReport.summary)}</div>
+               ${
+                 run.reviewReport.findings.length > 0
+                   ? `<div style="display:flex;flex-direction:column;gap:3px;margin-top:3px;font-size:10.5px;">
+                        ${run.reviewReport.findings
+                          .slice(0, 5)
+                          .map(
+                            (f) =>
+                              `<div class="hb-ws-path">[${esc(f.severity)}] ${esc(f.subRepoId)}${
+                                f.file ? `:${esc(f.file)}` : ''
+                              } — ${esc(f.message)}</div>`
+                          )
+                          .join('')}
+                      </div>`
+                   : ''
+               }
              </div>`
           : ''
       }
@@ -1470,6 +1569,29 @@ function renderReposTab(s: HarborDashboardState, zh: boolean): string {
             : ''
         }
 
+        ${
+          r.role === 'subrepo'
+            ? `<div class="hb-pill-row">
+                 <span class="hb-pill mono">
+                   ${
+                     r.dependsOn && r.dependsOn.length > 0
+                       ? `${zh ? '前置合入依赖:' : 'after:'} ${esc(r.dependsOn.join(', '))}`
+                       : zh
+                         ? '最上游仓库（优先合入）'
+                         : 'upstream root (merges first)'
+                   }
+                 </span>
+                 ${
+                   r.releaseWorkflows && r.releaseWorkflows.length > 0
+                     ? `<span class="hb-pill blue mono">Actions: ${esc(
+                         r.releaseWorkflows.join(', ')
+                       )}</span>`
+                     : ''
+                 }
+               </div>`
+            : ''
+        }
+
         <div class="hb-row-between">
           <span class="hb-ws-path">${esc(r.remoteSlug)}</span>
           ${
@@ -1507,6 +1629,86 @@ function renderReposTab(s: HarborDashboardState, zh: boolean): string {
             ${ICONS.externalLink}
           </button>
         </div>
+
+        ${
+          r.role === 'subrepo'
+            ? (() => {
+                const siblingSubs = s.repos.filter(
+                  (other) => other.role === 'subrepo' && other.id !== r.id
+                )
+                const curDeps = new Set(ui.subRepoDepsDraft[r.id] ?? r.dependsOn ?? [])
+                const curWfs =
+                  ui.subRepoWfDraft[r.id] ?? (r.releaseWorkflows ?? []).join(', ')
+                const curRoleDesc = ui.subRepoRoleDraft[r.id] ?? r.roleDescription ?? ''
+                return `
+                  <details class="hb-disclosure" style="margin-top:4px;">
+                    <summary>
+                      <span>${ICONS.settings} ${
+                        zh
+                          ? '编辑合入拓扑依赖 (dependsOn) 与默认发版工作流'
+                          : 'Edit Topological Dependencies & Release Workflows'
+                      }</span>
+                    </summary>
+                    <div style="display:flex;flex-direction:column;gap:6px;padding-top:4px;">
+                      ${
+                        siblingSubs.length > 0
+                          ? `<div class="hb-field">
+                               <label class="hb-label">${
+                                 zh
+                                   ? '前置依赖子仓（勾选的仓库必须在此仓之前先合入 PR）'
+                                   : 'Upstream Sub-Repos (must merge before this repo)'
+                               }</label>
+                               <div class="hb-repo-chip-grid">
+                                 ${siblingSubs
+                                   .map((sib) => {
+                                     const checked = curDeps.has(sib.id)
+                                     return `
+                                       <label class="hb-repo-chip ${checked ? 'checked' : ''}">
+                                         <input type="checkbox" data-subcfg-dep="${esc(
+                                           r.id
+                                         )}::${esc(sib.id)}" ${checked ? 'checked' : ''} />
+                                         <span>${esc(sib.name)}</span>
+                                       </label>
+                                     `
+                                   })
+                                   .join('')}
+                               </div>
+                             </div>`
+                          : ''
+                      }
+                      <div class="hb-field">
+                        <label class="hb-label">${
+                          zh
+                            ? '职责说明（供 AI 初审自动识别归属子仓参考）'
+                            : 'Role Description (helps AI Triage route issues)'
+                        }</label>
+                        <input class="hb-input" data-subcfg-role="${esc(r.id)}" value="${esc(
+                          curRoleDesc
+                        )}" placeholder="${
+                          zh ? '例如：核心鉴权网关与 OAuth 接口服务' : 'e.g. Core API gateway & auth service'
+                        }" />
+                      </div>
+                      <div class="hb-field">
+                        <label class="hb-label">${
+                          zh
+                            ? '默认发版工作流文件名（逗号分隔，终审时默认勾选）'
+                            : 'Default Release Workflows (comma-separated)'
+                        }</label>
+                        <input class="hb-input mono" data-subcfg-wf="${esc(r.id)}" value="${esc(
+                          curWfs
+                        )}" placeholder="release.yml, deploy-prod.yml" />
+                      </div>
+                      <button type="button" class="hb-btn hb-btn-primary hb-btn-xs" style="align-self:flex-start;" data-save-subcfg="${esc(
+                        r.id
+                      )}">
+                        ${ICONS.check} ${zh ? '保存子仓拓扑配置' : 'Save Sub-Repo Config'}
+                      </button>
+                    </div>
+                  </details>
+                `
+              })()
+            : ''
+        }
       </div>
     `)
   }
@@ -2081,11 +2283,123 @@ function renderSettingsTab(s: HarborDashboardState, zh: boolean): string {
       <button class="hb-btn hb-btn-primary hb-btn-block" data-action="open-canvas">
         ${ICONS.layers} ${
           zh
-            ? '打开全屏流程编排器（上下调换顺序 / 任意位置增删环节）'
-            : 'Open Pipeline Sequencer (Reorder, Insert & Remove Any Step)'
+            ? '打开 Harbor Flow 流程编排器（列表视图 / 画布视图）'
+            : 'Open Harbor Flow Designer (List View / Graph View)'
         }
       </button>
+      <div class="hb-row-wrap" style="margin-top:4px;">
+        <button type="button" class="hb-btn hb-btn-xs" style="flex:1;" data-open-ws-file=".harbor/workspace.yaml">
+          ${zh ? '查看 workspace.yaml ↗' : 'workspace.yaml ↗'}
+        </button>
+        <button type="button" class="hb-btn hb-btn-xs" style="flex:1;" data-open-ws-file=".harbor/sops/coding-standards.md">
+          ${zh ? '编辑编码 SOP ↗' : 'Coding SOP ↗'}
+        </button>
+      </div>
     </div>
+
+    <!-- Section 0.5: Direct Runtime, Git-Lock & Worktree Lifecycle Preferences -->
+    ${(() => {
+      const ep = s.enginePrefs ?? {
+        pollIntervalSec: 120,
+        autoClaimLock: true,
+        lockLeaseMinutes: 120,
+        maxReviewRounds: 2,
+        worktreeRetentionHours: 24
+      }
+      return `
+        <div class="hb-card">
+          <h3 class="hb-section-title">${ICONS.activity} ${
+            zh ? '运行策略、抢单锁与隔离工作区设置' : 'Polling, Locks & Worktree Lifecycle'
+          }</h3>
+          <p class="hb-section-sub">
+            ${
+              zh
+                ? '无需翻找宿主深层设置，直接在此调整自动轮询频率、异构打回上限、分布式锁租约与本地 Worktree 磁盘自动回收：'
+                : 'Control issue polling cadence, review loop caps, Git-CAS lock leases, and automatic worktree cleanup directly:'
+            }
+          </p>
+          <div class="hb-slot-grid">
+            <div class="hb-field">
+              <label class="hb-label">${zh ? 'Issue 自动轮询周期' : 'Issue Poll Interval'}</label>
+              <select class="hb-select" id="hb-pref-poll">
+                ${[
+                  { v: 0, l: zh ? '关闭定时 (仅手动点同步)' : 'Manual Only (0s)' },
+                  { v: 60, l: zh ? '每 1 分钟 (60s)' : 'Every 1 min' },
+                  { v: 120, l: zh ? '每 2 分钟 (120s · 默认)' : 'Every 2 min' },
+                  { v: 300, l: zh ? '每 5 分钟 (300s)' : 'Every 5 min' },
+                  { v: 900, l: zh ? '每 15 分钟 (900s)' : 'Every 15 min' }
+                ]
+                  .map(
+                    (o) =>
+                      `<option value="${o.v}" ${ep.pollIntervalSec === o.v ? 'selected' : ''}>${o.l}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+            <div class="hb-field">
+              <label class="hb-label">${zh ? '复核阻塞自动打回上限' : 'Max Auto Repair Loops'}</label>
+              <select class="hb-select" id="hb-pref-rounds">
+                ${[1, 2, 3, 4, 5]
+                  .map(
+                    (n) =>
+                      `<option value="${n}" ${ep.maxReviewRounds === n ? 'selected' : ''}>${
+                        zh ? `最多打回 ${n} 轮` : `Max ${n} round(s)`
+                      }</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+          </div>
+
+          <div class="hb-slot-grid">
+            <div class="hb-field">
+              <label class="hb-label">${zh ? '完结 Worktree 自动回收' : 'Worktree Cleanup TTL'}</label>
+              <select class="hb-select" id="hb-pref-wt">
+                ${[
+                  { v: 0, l: zh ? '合入/关单后立即清理 (0h)' : 'Clean Immediately (0h)' },
+                  { v: 6, l: zh ? '保留 6 小时后清理' : 'Retain 6 hours' },
+                  { v: 24, l: zh ? '保留 24 小时后清理 (默认)' : 'Retain 24 hours' },
+                  { v: 72, l: zh ? '保留 72 小时后清理' : 'Retain 72 hours' }
+                ]
+                  .map(
+                    (o) =>
+                      `<option value="${o.v}" ${
+                        ep.worktreeRetentionHours === o.v ? 'selected' : ''
+                      }>${o.l}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+            <div class="hb-field">
+              <label class="hb-label">${zh ? '分布式抢单锁租约时长' : 'Git Lock Lease TTL'}</label>
+              <select class="hb-select" id="hb-pref-lease">
+                ${[
+                  { v: 60, l: zh ? '60 分钟过期可回收' : '60 minutes' },
+                  { v: 120, l: zh ? '120 分钟过期 (默认)' : '120 minutes' },
+                  { v: 240, l: zh ? '240 分钟过期' : '240 minutes' }
+                ]
+                  .map(
+                    (o) =>
+                      `<option value="${o.v}" ${ep.lockLeaseMinutes === o.v ? 'selected' : ''}>${o.l}</option>`
+                  )
+                  .join('')}
+              </select>
+            </div>
+          </div>
+
+          <label class="hb-row-between" style="font-size:11px;cursor:pointer;padding:5px 8px;border:1px solid var(--hb-border);border-radius:7px;">
+            <span>${
+              zh
+                ? '启用无服务端 Git 原子分布式抢单锁 (refs/harbor/locks/*)'
+                : 'Enable Serverless Git-CAS Distributed Task Locks'
+            }</span>
+            <input type="checkbox" id="hb-pref-lock" ${
+              ep.autoClaimLock ? 'checked' : ''
+            } style="accent-color:var(--hb-accent);" />
+          </label>
+        </div>
+      `
+    })()}
 
     <!-- Section 1: Dynamic Pipeline Role Slots -> Installed Agent & Probed Models -->
     <div class="hb-card">
@@ -2668,15 +2982,29 @@ function bindEvents(s: HarborDashboardState, zh: boolean): void {
       ui.gateComments[ta.dataset.gateComment!] = ta.value
     })
   })
+  rootEl.querySelectorAll<HTMLTextAreaElement>('[data-gate-pubdraft]').forEach((ta) => {
+    ta.addEventListener('input', () => {
+      ui.gatePublicDrafts[ta.dataset.gatePubdraft!] = ta.value
+    })
+  })
+  rootEl.querySelectorAll<HTMLInputElement>('[data-gate-postnow]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      ui.gatePostPublicNow[chk.dataset.gatePostnow!] = chk.checked
+    })
+  })
   rootEl.querySelectorAll<HTMLElement>('[data-gate-resolve]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const [gateId, decision] = (btn.dataset.gateResolve ?? '').split('::')
       if (!gateId || !decision) return
       const overrideSubs = ui.gateSubRepos[gateId]
+      const pubDraft = ui.gatePublicDrafts[gateId]
+      const postNow = ui.gatePostPublicNow[gateId]
       const next = await rpc('harbor.resolveGate', {
         gateId,
         decision: decision as 'approve' | 'reject' | 'request_info' | 'arbitrate_rework',
         ...(ui.gateComments[gateId] ? { comment: ui.gateComments[gateId] } : {}),
+        ...(pubDraft !== undefined ? { publicReplyDraft: pubDraft } : {}),
+        ...(postNow ? { postPublicReplyNow: true } : {}),
         ...(ui.gateAgents[gateId] ? { overrideAgent: ui.gateAgents[gateId] } : {}),
         ...(overrideSubs && overrideSubs.length > 0 ? { overrideSubRepos: overrideSubs } : {})
       })
@@ -2765,6 +3093,101 @@ function bindEvents(s: HarborDashboardState, zh: boolean): void {
       const localPath = btn.dataset.openTerm
       if (localPath) void rpc('harbor.openWorkspaceTerminal', { localPath })
     })
+  })
+
+  rootEl.querySelectorAll<HTMLElement>('[data-open-ws-file]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const rel = btn.dataset.openWsFile
+      if (!rel) return
+      const res = await rpc('harbor.openWorkspaceFile', { relativePath: rel })
+      if (!res.opened) {
+        ui.toast = zh ? `未找到文件 ${rel}` : `File not found: ${rel}`
+        render()
+      }
+    })
+  })
+
+  // Sub-Repo topology (`dependsOn`) & release workflow inline editor bindings
+  rootEl.querySelectorAll<HTMLInputElement>('[data-subcfg-dep]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      const [repoId, depId] = (chk.dataset.subcfgDep ?? '').split('::')
+      if (!repoId || !depId) return
+      const repoRow = s.repos.find((r) => r.id === repoId)
+      const curSet = new Set(ui.subRepoDepsDraft[repoId] ?? repoRow?.dependsOn ?? [])
+      if (chk.checked) curSet.add(depId)
+      else curSet.delete(depId)
+      ui.subRepoDepsDraft[repoId] = [...curSet]
+      render()
+    })
+  })
+  rootEl.querySelectorAll<HTMLInputElement>('[data-subcfg-wf]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      ui.subRepoWfDraft[inp.dataset.subcfgWf!] = inp.value
+    })
+  })
+  rootEl.querySelectorAll<HTMLInputElement>('[data-subcfg-role]').forEach((inp) => {
+    inp.addEventListener('input', () => {
+      ui.subRepoRoleDraft[inp.dataset.subcfgRole!] = inp.value
+    })
+  })
+  rootEl.querySelectorAll<HTMLElement>('[data-save-subcfg]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const subRepoId = btn.dataset.saveSubcfg!
+      const repoRow = s.repos.find((r) => r.id === subRepoId)
+      if (!repoRow) return
+      const dependsOn = ui.subRepoDepsDraft[subRepoId] ?? repoRow.dependsOn ?? []
+      const rawWf = ui.subRepoWfDraft[subRepoId] ?? (repoRow.releaseWorkflows ?? []).join(', ')
+      const releaseWorkflows = rawWf
+        .split(',')
+        .map((w) => w.trim())
+        .filter(Boolean)
+      const roleDescription =
+        ui.subRepoRoleDraft[subRepoId] !== undefined
+          ? ui.subRepoRoleDraft[subRepoId]
+          : repoRow.roleDescription
+      const next = await rpc('harbor.updateSubRepoConfig', {
+        subRepoId,
+        dependsOn,
+        releaseWorkflows,
+        roleDescription
+      })
+      ui.toast = zh
+        ? `已保存子仓 ${repoRow.name} 的合入依赖与发版配置`
+        : `Saved topology & workflow config for ${repoRow.name}`
+      applyServerState(next)
+    })
+  })
+
+  // Direct Runtime & Worktree Lifecycle Preferences auto-save bindings
+  document.getElementById('hb-pref-poll')?.addEventListener('change', async (ev) => {
+    const next = await rpc('harbor.updateEnginePrefs', {
+      pollIntervalSec: Number((ev.target as HTMLSelectElement).value)
+    })
+    applyServerState(next)
+  })
+  document.getElementById('hb-pref-rounds')?.addEventListener('change', async (ev) => {
+    const next = await rpc('harbor.updateEnginePrefs', {
+      maxReviewRounds: Number((ev.target as HTMLSelectElement).value)
+    })
+    applyServerState(next)
+  })
+  document.getElementById('hb-pref-wt')?.addEventListener('change', async (ev) => {
+    const next = await rpc('harbor.updateEnginePrefs', {
+      worktreeRetentionHours: Number((ev.target as HTMLSelectElement).value)
+    })
+    applyServerState(next)
+  })
+  document.getElementById('hb-pref-lease')?.addEventListener('change', async (ev) => {
+    const next = await rpc('harbor.updateEnginePrefs', {
+      lockLeaseMinutes: Number((ev.target as HTMLSelectElement).value)
+    })
+    applyServerState(next)
+  })
+  document.getElementById('hb-pref-lock')?.addEventListener('change', async (ev) => {
+    const next = await rpc('harbor.updateEnginePrefs', {
+      autoClaimLock: (ev.target as HTMLInputElement).checked
+    })
+    applyServerState(next)
   })
 
   rootEl.querySelectorAll<HTMLElement>('[data-login-cmd]').forEach((btn) => {
