@@ -1,8 +1,17 @@
 # Changelog
 
-Harbor is currently in active **`0.x` pre-release iteration**, evolving steadily from its `v0.1.0` zero-dependency foundation up to `v0.10.0`.
+Harbor is currently in active **`0.x` pre-release iteration**, evolving steadily from its `v0.1.0` zero-dependency foundation up to `v0.11.0`.
 
-## v0.10.0 <Badge type="tip" text="Current" />
+## v0.11.0 <Badge type="tip" text="Current" />
+
+**Harbor Flow Parallel Views, Cohesive Routing & Prompts, Runtime Prefs Panel & Hands-On Manual**
+
+- **Harbor Flow Parallel View Architecture (`editor/main.ts`)**: Replaced `1. / 2.` numbering on the view switcher with vector-icon **`List View · Steps`** and **`Graph View · DAG`** parallel tabs; grouped paired `condition_router` nodes atomically with Triage and Cross-Review steps in List View and embedded inline auto-routing / max-repair-round controls so stages can never be moved out of logical order.
+- **Per-Stage Custom Prompts, Role/SOP Previews & Editor Jump**: Added stage-specific supplemental prompt inputs (`customPrompt`), live Role markdown previews, 1-click **`Edit File ↗`** buttons (`harbor.openWorkspaceFile`), and cleaner team-portable Role Slot binding.
+- **Direct Runtime Preferences, Inline Sub-Repo Topology Editor & Editable Public Replies (`src/panel/main.ts`)**: Added an in-panel **Polling, Locks & Worktree Lifecycle** card (`harbor.updateEnginePrefs`), inline sub-repository `dependsOn` & `releaseWorkflows` editor (`harbor.updateSubRepoConfig`), editable sanitized public reply drafts at Plan Approval gates, and transparent `Live CLI` vs. `Local Analyzer` execution provenance badges.
+- **Marketplace Readiness & Full Operational Manual**: Added explicit `"publisher": "frank6com"` to `orca-plugin.json` for `orca.dev/plugins/add` compatibility and rewrote bilingual documentation around the end-to-end `AcmeCloudSuite` walkthrough and publishing guide.
+
+## v0.10.0
 
 **Focus-Safe Rendering, Inline Multi-Repo Diff Preview & Upgrade Test Suite**
 

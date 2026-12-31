@@ -1,39 +1,60 @@
-# Multi-Repo, Locks & Memory
+# Multi-Repo Topology, Locks & Publishing
 
-Switch to the **Repos & Mem** tab for panoramic visibility across every repository in your workspace, serverless team concurrency control, and Harbor's self-evolving local RAG memory engine.
+Switch to the **Repos & Mem** tab to manage sub-repository merge dependencies, search historical BM25 memory, inspect serverless Git locks, and prepare Harbor (or your own fork) for team distribution or the **Orca Community Plugins** directory.
 
-## Multi-Repo Telemetry Matrix
+## Multi-Repo Matrix & Inline `dependsOn` Topology Editor
 
-Harbor aggregates live Git and tracker telemetry across your orchestration root, public issue collection repo, and every sub-repository:
+Every repository card displays live branch, latest SemVer tag, active worktrees, dirty file count, and open PRs alongside 1-click **`Issues`**, **`PRs`**, **`Actions`**, **`Tags`** (opening directly in **Orca's built-in browser tab**) and **`Shell`** buttons.
 
-- **At-a-Glance Health**: Monitor current branches, latest SemVer tags, active isolated worktrees, dirty file counts, and open PRs per repository.
-- **1-Click In-App Navigation**: Every repository card provides `Issues`, `PRs`, `Actions`, `Tags`, and `Shell` buttons that open directly inside **Orca's built-in browser tab** (or focus a terminal in that sub-repo) without leaving your IDE.
+Expand **`Edit Topological Dependencies & Release Workflows`** at the bottom of any sub-repository card to update `.harbor/workspace.yaml` visually:
+1. **Upstream Sub-Repos (`dependsOn`)**: Check which sibling sub-repos must merge *before* this repository during atomic PR group merges (e.g., `cloud-gateway` depends on `shared-protocol`).
+2. **Role Description**: Helps AI Triage route incoming issues to the right sub-repositories accurately.
+3. **Default Release Workflows**: Comma-separated workflow filenames (e.g., `release.yml, deploy-prod.yml`) pre-selected at the Final Merge Gate.
 
 ![Multi-Repo Telemetry Matrix](/screenshots/04-multi-repo-matrix.png)
 
-> Live branch, latest tag, active worktree, and PR telemetry across the orchestration root, public tracker, and sub-repositories with 1-click Orca browser links.
+> Live branch, tag, worktree, and PR telemetry across all repositories with 1-click Orca browser links and inline `dependsOn` topology editing.
 
 ## Bilingual BM25 RAG & Self-Evolving Memory
 
-Harbor embeds a zero-dependency **Chinese/English BM25 retrieval engine** alongside a Git-shared engineering guardrail store:
+- **Historical Search**: Queries resolved issue root causes and cross-repo API contracts (`*.proto`, `openapi.yaml`, `types.ts`) locally using CJK-bigram + English BM25 ranking.
+- **Self-Evolving Guardrails (`.harbor/memory/lessons.jsonl`)**: Review pushbacks and maintainer gate instructions automatically distill into content-hash deduplicated **`✗ Anti-Pattern`** vs. **`✓ Mandatory Rule`** entries (with `×N` hit badges) injected into future tasks touching those sub-repositories.
 
-1. **Historical Similar-Issue RAG & Cross-Repo Contracts**:
-   - Indexes past resolved root causes, linked PRs, and declared cross-repo schema contracts (`Protobuf`, `OpenAPI`, shared `types.ts`);
-   - Automatically enriches incoming issue triage and supports instant interactive keyword search.
-2. **Self-Evolving Lessons Memory (`.harbor/memory/lessons.jsonl`)**:
-   - Deduplicates cross-review rejections and maintainer gate comments by content hash into **`✗ Anti-Pattern`** vs. **`✓ Mandatory Rule`** pairs scoped to specific sub-repositories;
-   - Committed to the root orchestration repo so every teammate's coding and review agents enforce hard-won project lessons.
-3. **Heterogeneous Agent 1st-Pass Leaderboard**:
-   - Tracks total dispatches, first-pass review approval rates, repair rounds, and quota failover counts per local CLI agent.
+## Serverless Git-CAS Distributed Task Locks (`refs/harbor/locks/*`)
 
-## Serverless Git-CAS Distributed Task Locks
-
-When multiple teammates run Harbor locally against the same issue backlog, Harbor uses atomic **Git Plumbing Compare-And-Swap (`refs/harbor/locks/*`)** inside your private orchestration repo to prevent duplicate issue claims without deploying a cloud server:
-
-1. **Zero Branch Pollution**: Builds lock metadata (`holder`, `machineId`, `stage`, `leaseUntil`) directly in Git's object store via `git hash-object` → `git mktree` → `git commit-tree` without touching `HEAD` or any branch history.
-2. **Atomic Remote Claim**: Executes a non-force `git push origin <sha>:refs/harbor/locks/<issue-key>`. Git's native ref-update atomicity guarantees only the first machine wins; peers immediately skip the claimed issue.
-3. **Lease Heartbeats & Stale Recovery**: Active runs renew leases every 15 minutes via `--force-with-lease`; if a machine goes offline past the lease TTL (default 120 min), teammates can reclaim expired locks in 1 click.
+Harbor prevents multiple teammates from double-claiming the same issue without any cloud coordination server:
+1. Constructs lock metadata directly in Git's object store (`git hash-object` → `git mktree` → `git commit-tree`) with zero branch or working-tree noise;
+2. Claims ownership atomically via `git push origin <sha>:refs/harbor/locks/<issue-key>`;
+3. Renews active leases every 15 minutes via `--force-with-lease` and lets teammates click **Reclaim Stale** if a machine goes offline past the lease TTL.
 
 ![BM25 RAG, Self-Evolving Memory & Git-CAS Locks](/screenshots/05-rag-evolving-memory.png)
 
-> Bilingual BM25 historical search, `.harbor/memory/lessons.jsonl` guardrails, Agent 1st-Pass approval stats, and serverless `refs/harbor/locks/*` distributed task locks.
+> Bilingual BM25 search, `.harbor/memory/lessons.jsonl` guardrails, Agent 1st-Pass leaderboard, and serverless `refs/harbor/locks/*` distributed locks.
+
+## Production Distribution & Publishing to Orca Plugins
+
+### Option 1: Direct Git URL Installation (Immediate Production Use)
+
+Any user or teammate can install directly from GitHub without waiting for marketplace listing:
+- In **Orca → Settings → Plugins → Add plugin → From a Git URL…**, enter `https://github.com/frank6com/orca-harbor.git` (or run `orca plugin install frank6com/orca-harbor`).
+- Orca automatically resolves the latest `vX.Y.Z` tag, pins the exact commit SHA and `contentHash`, and prompts for capability approval.
+
+### Option 2: Listing in the Official Orca Community Directory (`orca.dev/plugins`)
+
+Orca's plugin directory (`https://orca.dev/plugins/add`) lists public GitHub repositories **automatically** — no manual PR or ticket required:
+
+1. **Validate Manifest v2**: Ensure `orca-plugin.json` at the repo root declares `"manifestVersion": 2`, `"publisher": "<your-github-owner>"` (e.g., `"publisher": "frank6com"`), and `"license": "MIT"` with a `LICENSE` file and zero binary executables:
+   ```bash
+   orca plugin validate .
+   orca plugin check .
+   ```
+2. **Add the `orca-plugin` GitHub Topic**:
+   ```bash
+   gh repo edit frank6com/orca-harbor --add-topic orca-plugin
+   ```
+3. **Push a SemVer `vX.Y.Z` Tag**:
+   The crawler indexes new `vX.Y.Z` tags into its append-only lockfile (`releases.lock.json`):
+   ```bash
+   git tag v0.11.0 && git push origin v0.11.0
+   ```
+4. **Check Listing Status**: Visit `https://orca.dev/plugins/<owner>/<repo>` to inspect validation status (optionally add a 16:10 `cover` ≥800×500 and up to six `screenshots` ≥1280×800 in `orca-plugin.json` for rich marketplace cards).

@@ -10,10 +10,10 @@ hero:
     alt: Harbor Logo
   actions:
     - theme: brand
-      text: Get Started
+      text: Quick Start & Example
       link: /en/guide/getting-started
     - theme: alt
-      text: Pipeline Designer
+      text: Harbor Flow Designer
       link: /en/guide/pipeline-designer
     - theme: alt
       text: GitHub
@@ -22,32 +22,32 @@ hero:
 features:
   - icon: 🧭
     title: Auto-Discovery & Workflow-as-Code
-    details: Automatically scans orchestration roots, sub-repositories, Git remotes, and SOPs to generate a Git-shared .harbor/ blueprint for the whole team.
+    details: Scans orchestration roots, sub-repositories, Git remotes, and SOPs to generate a Git-shared .harbor/ blueprint for the whole team.
     link: /en/guide/getting-started
-    linkText: Quick Start
+    linkText: Walkthrough Guide
   - icon: 🔀
-    title: Step Sequencer & 2D DAG Canvas
-    details: Zero hardcoded stage order. Move stages up or down, insert agents or human gates anywhere, and sync live across the 2D canvas, YAML, and Workbench.
+    title: Parallel List & Graph Views in Harbor Flow
+    details: Edit stages in List View with cohesive routing and custom prompts, or wire multi-branch DAGs visually in Graph View — synced 1:1 in real time.
     link: /en/guide/pipeline-designer
-    linkText: Pipeline Designer
+    linkText: Harbor Flow Guide
   - icon: 🛡️
     title: Dual-Track Triage & Atomic PR Merge
-    details: Fence public issue triage in read-only hooks with automatic leak sanitization, enforce cross-agent PR review, and merge multi-repo PRs in topological order.
+    details: Fence public issue triage in read-only hooks with editable sanitized replies, enforce cross-agent review, and merge PRs in topological order.
     link: /en/guide/closed-loop-workbench
-    linkText: Workbench Guide
+    linkText: Workbench Manual
   - icon: ⚡
     title: Live Local CLI Model Probing
     details: Zero cloud CI AI charges — probes real available models and thinking effort tiers directly from installed Codex, CodeBuddy, Antigravity, and OpenCode CLIs.
     link: /en/guide/models-and-mobile-im
-    linkText: Model Setup
+    linkText: Models & Runtime Prefs
   - icon: 📱
     title: Serverless Mobile IM Approvals
     details: Outbound WebSocket and long-polling bridges for Feishu/Lark, DingTalk Stream, Telegram, Slack, and WeCom let you dispatch local agents from your phone.
     link: /en/guide/models-and-mobile-im#serverless-mobile-im-remote-approvals
     linkText: Mobile Approvals
   - icon: 🔒
-    title: Git-CAS Task Locks & BM25 Memory
-    details: Prevent duplicate issue claims via atomic refs/harbor/locks/* plumbing pushes while indexing historical root causes and deduplicated team guardrails.
+    title: Git-CAS Locks, Memory & Marketplace
+    details: Prevent duplicate claims via refs/harbor/locks/*, edit sub-repo dependsOn graphs inline, distill BM25 guardrails, and publish to Orca Plugins.
     link: /en/guide/multi-repo-memory-locks
-    linkText: Locks & Memory
+    linkText: Locks & Publishing
 ---

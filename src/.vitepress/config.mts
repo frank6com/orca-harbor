@@ -43,18 +43,18 @@ export default defineConfig({
         ],
         sidebar: [
           {
-            text: '开始使用',
+            text: '入门与范例实操',
             items: [
-              { text: '快速上手', link: '/guide/getting-started' }
+              { text: '快速上手与范例演练', link: '/guide/getting-started' }
             ]
           },
           {
-            text: '核心功能',
+            text: '核心操作手册',
             items: [
-              { text: '闭环工作台', link: '/guide/closed-loop-workbench' },
-              { text: '可视化流程编排', link: '/guide/pipeline-designer' },
-              { text: '本机模型与手机审批', link: '/guide/models-and-mobile-im' },
-              { text: '多仓矩阵、锁与记忆', link: '/guide/multi-repo-memory-locks' }
+              { text: '闭环工作台操作详解', link: '/guide/closed-loop-workbench' },
+              { text: 'Harbor Flow 流程编排', link: '/guide/pipeline-designer' },
+              { text: '模型、策略与手机审批', link: '/guide/models-and-mobile-im' },
+              { text: '多仓拓扑、锁与发布上架', link: '/guide/multi-repo-memory-locks' }
             ]
           },
           {
@@ -108,16 +108,16 @@ export default defineConfig({
           {
             text: 'Getting Started',
             items: [
-              { text: 'Quick Start', link: '/en/guide/getting-started' }
+              { text: 'Quick Start & Walkthrough', link: '/en/guide/getting-started' }
             ]
           },
           {
-            text: 'Core Guides',
+            text: 'Operational Manual',
             items: [
-              { text: 'Closed-Loop Workbench', link: '/en/guide/closed-loop-workbench' },
-              { text: 'Pipeline Designer', link: '/en/guide/pipeline-designer' },
-              { text: 'Local Models & Mobile IM', link: '/en/guide/models-and-mobile-im' },
-              { text: 'Multi-Repo, Locks & Memory', link: '/en/guide/multi-repo-memory-locks' }
+              { text: 'Workbench Step-by-Step', link: '/en/guide/closed-loop-workbench' },
+              { text: 'Harbor Flow Designer', link: '/en/guide/pipeline-designer' },
+              { text: 'Models, Prefs & Mobile IM', link: '/en/guide/models-and-mobile-im' },
+              { text: 'Topology, Locks & Publishing', link: '/en/guide/multi-repo-memory-locks' }
             ]
           },
           {

@@ -1,6 +1,6 @@
 {
   "name": "orca-harbor-docs",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "description": "Official VitePress documentation site for Harbor (frank6com.harbor) — Multi-Repo Visual AI Workflow Engine for Orca",
